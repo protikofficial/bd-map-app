@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="bn">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>বাংলাদেশ ম্যাপ</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="map"></canvas>
+
+<header id="top">
+  <div id="crumbs"></div>
+  <button id="btnLang" aria-label="ভাষা">EN</button>
+  <button id="btnEarth" aria-label="পৃথিবী">🌍</button>
+</header>
+
+<div id="zoom">
+  <button id="zin" aria-label="জুম ইন">+</button>
+  <button id="zout" aria-label="জুম আউট">−</button>
+  <button id="zhome" aria-label="শুরুতে ফিরুন">⌂</button>
+</div>
+
+<div id="loading">ম্যাপ লোড হচ্ছে…</div>
+
+<section id="sheet">
+  <div id="grab"></div>
+  <div id="sheetHead"></div>
+  <div id="sheetBody"></div>
+</section>
+
+<script src="d3.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,65 @@
+:root {
+  --bg: #06121f;
+  --panel: #0f2234;
+  --panel2: #15304a;
+  --text: #eaf2f8;
+  --muted: #9bb3c7;
+  --accent: #2ecc8f;
+  --line: rgba(255, 255, 255, .09);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); overflow: hidden;
+  font-family: "Noto Sans Bengali", "Hind Siliguri", system-ui, -apple-system, "Segoe UI", sans-serif; }
+#map { position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; display: block; }
+
+#top { position: fixed; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 6px;
+  padding: calc(env(safe-area-inset-top) + 8px) 10px 8px; background: linear-gradient(var(--bg) 55%, transparent); z-index: 5; }
+#crumbs { flex: 1; display: flex; align-items: center; gap: 4px; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
+#crumbs::-webkit-scrollbar { display: none; }
+.crumb { background: var(--panel); border: 1px solid var(--line); color: var(--text); padding: 7px 12px; border-radius: 999px; font-size: 14px; flex: none; }
+.crumb.cur { background: var(--accent); color: #05261a; font-weight: 700; border-color: transparent; }
+.sep { color: var(--muted); flex: none; }
+#top button#btnLang, #top button#btnEarth { background: var(--panel); border: 1px solid var(--line); color: var(--text);
+  width: 40px; height: 36px; border-radius: 10px; font-size: 14px; flex: none; }
+
+#zoom { position: fixed; right: 10px; top: 50%; transform: translateY(-60%); display: flex; flex-direction: column; gap: 8px; z-index: 4; }
+#zoom button { width: 44px; height: 44px; border-radius: 12px; border: 1px solid var(--line); background: rgba(15, 34, 52, .92);
+  color: var(--text); font-size: 24px; line-height: 1; }
+#zoom button:active { background: var(--panel2); }
+
+#loading { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--bg);
+  font-size: 18px; color: var(--muted); z-index: 20; transition: opacity .4s; }
+#loading.hide { opacity: 0; pointer-events: none; }
+
+#sheet { position: fixed; left: 0; right: 0; bottom: 0; height: 78vh; background: var(--panel); z-index: 10;
+  border-radius: 20px 20px 0 0; border-top: 1px solid var(--line); box-shadow: 0 -8px 30px rgba(0, 0, 0, .5);
+  transform: translateY(100%); transition: transform .28s ease; display: flex; flex-direction: column; }
+#sheet.peek { transform: translateY(calc(100% - 150px - env(safe-area-inset-bottom))); }
+#sheet.full { transform: translateY(0); }
+#grab { width: 44px; height: 5px; border-radius: 3px; background: var(--muted); opacity: .6; margin: 8px auto 4px; flex: none; }
+#sheetHead { padding: 4px 16px 10px; flex: none; }
+#sheetBody { padding: 0 16px calc(env(safe-area-inset-bottom) + 28px); overflow-y: auto; flex: 1; overscroll-behavior: contain; }
+#sheet:not(.full) #sheetBody { overflow: hidden; }
+
+.h1 { display: flex; align-items: center; gap: 10px; }
+.flag { font-size: 34px; line-height: 1; }
+.dot { width: 14px; height: 14px; border-radius: 50%; flex: none; }
+.title { font-size: 21px; font-weight: 800; line-height: 1.2; }
+.sub { font-size: 13px; color: var(--muted); margin-top: 2px; }
+.chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.chip { background: var(--panel2); border-radius: 999px; padding: 4px 10px; font-size: 12.5px; color: var(--text); }
+.hint { font-size: 12px; color: var(--accent); margin-top: 6px; }
+
+h3 { font-size: 14px; color: var(--accent); margin: 18px 0 6px; letter-spacing: .3px; }
+.rows { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.row { display: flex; gap: 12px; padding: 9px 12px; border-bottom: 1px solid var(--line); font-size: 14.5px; }
+.row:last-child { border-bottom: 0; }
+.row .k { color: var(--muted); flex: 0 0 38%; }
+.row .v { flex: 1; word-break: break-word; }
+.wiki { font-size: 15px; line-height: 1.65; }
+.wiki img { float: right; max-width: 42%; border-radius: 10px; margin: 0 0 8px 12px; }
+.wiki .src { font-size: 12px; color: var(--muted); margin-top: 8px; clear: both; }
+.wiki a, .row a { color: #7cc7ff; }
+.note { font-size: 13px; color: var(--muted); line-height: 1.55; }
+.kids { display: flex; flex-wrap: wrap; gap: 6px; }
+.kid { background: var(--panel2); border: 1px solid var(--line); color: var(--text); border-radius: 999px; padding: 6px 12px; font-size: 13.5px; }
