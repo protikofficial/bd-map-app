@@ -3,25 +3,66 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>বাংলাদেশ ম্যাপ</title>
+<title>প্রো ওয়ার্ল্ড ম্যাপ</title>
+<link rel="stylesheet" href="maplibre-gl.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="map"></canvas>
+<div id="space"></div>
+<div id="map"></div>
 
 <header id="top">
-  <div id="crumbs"></div>
-  <button id="btnLang" aria-label="ভাষা">EN</button>
-  <button id="btnEarth" aria-label="পৃথিবী">🌍</button>
+  <div class="row1">
+    <div id="crumbs"></div>
+    <button id="btnLang" aria-label="ভাষা">EN</button>
+    <button id="btnEarth" aria-label="পৃথিবী">🌍</button>
+  </div>
+  <div class="searchbox">
+    <input id="q" type="search" placeholder="স্থান, ঠিকানা বা শহর খুঁজুন…" autocomplete="off" enterkeyhint="search">
+    <div id="results"></div>
+  </div>
 </header>
 
-<div id="zoom">
+<div id="side">
   <button id="zin" aria-label="জুম ইন">+</button>
   <button id="zout" aria-label="জুম আউট">−</button>
+  <button id="btn3d" aria-label="3D">3D</button>
+  <button id="btnSat" aria-label="স্যাটেলাইট">🛰</button>
+  <button id="btnRoute" aria-label="দূরত্ব ও রুট">🧭</button>
+  <button id="btnMe" aria-label="আমার অবস্থান">◎</button>
+  <button id="btnNorth" aria-label="উত্তর">N</button>
   <button id="zhome" aria-label="শুরুতে ফিরুন">⌂</button>
 </div>
 
-<div id="loading">ম্যাপ লোড হচ্ছে…</div>
+<section id="route" class="hide">
+  <div class="rhead"><b>🧭 দূরত্ব ও রুট</b><button id="rClose">✕</button></div>
+  <div class="rline"><span class="ab" style="background:#1a73e8">A</span><div id="rA" class="rv"></div><button id="pickA" class="mini">বাছুন</button><button id="rMe" class="mini">◎</button></div>
+  <div class="rline"><span class="ab" style="background:#d93025">B</span><div id="rB" class="rv"></div><button id="pickB" class="mini">বাছুন</button><button id="rSwap" class="mini">⇅</button></div>
+  <div class="modes">
+    <button class="mode on" data-m="car">🚗 গাড়ি</button><button class="mode" data-m="bike">🚴 সাইকেল</button>
+    <button class="mode" data-m="foot">🚶 হাঁটা</button><button class="mode" data-m="air">✈ সরলরেখা</button>
+    <button id="rClear" class="mini">মুছুন</button>
+  </div>
+  <div id="rOut"></div>
+</section>
+
+<div id="loading">
+  <svg class="logo" viewBox="0 0 120 120" aria-hidden="true">
+    <defs>
+      <radialGradient id="g1" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#6cc4ff"/><stop offset=".55" stop-color="#1f6fb2"/><stop offset="1" stop-color="#06284d"/></radialGradient>
+      <radialGradient id="g2" cx="50%" cy="50%" r="50%"><stop offset=".8" stop-color="#5fb4ff" stop-opacity=".55"/><stop offset="1" stop-color="#5fb4ff" stop-opacity="0"/></radialGradient>
+    </defs>
+    <circle cx="60" cy="60" r="58" fill="url(#g2)"/>
+    <circle cx="60" cy="60" r="44" fill="url(#g1)"/>
+    <g fill="#35b57a"><path d="M38 40l12-6 9 7-3 11 9 7-5 14-11 3-7-9-9-5 3-12z"/><path d="M70 36l10-3 8 8-4 8-9 1-5-8z"/><path d="M72 70l9 2 4 9-7 6-8-5z"/></g>
+    <ellipse cx="46" cy="40" rx="16" ry="9" fill="#fff" opacity=".18" transform="rotate(-30 46 40)"/>
+  </svg>
+  <div class="ltitle">প্রো ওয়ার্ল্ড ম্যাপ</div>
+  <div class="msg">Pro World Map</div>
+  <div class="lcredit">ডিজাইন বাই মুস্তাহিদ জামান প্রতীক</div>
+</div>
+
+<div id="credit">ডিজাইন বাই মুস্তাহিদ জামান প্রতীক</div>
 
 <section id="sheet">
   <div id="grab"></div>
@@ -29,7 +70,7 @@
   <div id="sheetBody"></div>
 </section>
 
-<script src="d3.min.js"></script>
+<script src="maplibre-gl.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
