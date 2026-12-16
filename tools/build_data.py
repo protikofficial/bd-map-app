@@ -236,23 +236,54 @@ def build_bd():
     for f in levels[1]:
         f["_parent"] = "0"
 
-    # Bengali names / extra data from geocode by point-in-polygon + name similarity
+    # Bengali names + modern English spellings from geocode: hierarchical one-to-one matching
+    parent_key = {2: "division_id", 3: "district_id", 4: "upazilla_id"}
+    by_gcid = {lv: {g["id"]: g for g in gc[lv]} for lv in gc}
+    byid = {f["_id"]: f for lv in levels for f in levels[lv]}
     matched = 0
     for lv in (1, 2, 3, 4):
+        pairs = []
         for f in levels[lv]:
             name = f["properties"]["shapeName"]
-            cands = [g for g in gc[lv] if g["lat"] and inside(f, g["lon"], g["lat"])]
-            best = None
-            if cands:
-                best = max(cands, key=lambda g: sim(name, g["name"]))
-                if len(cands) > 1 and sim(name, best["name"]) < 0.5:
-                    best = None
-            if best is None:
-                g = max(gc[lv], key=lambda g: sim(name, g["name"]))
-                if sim(name, g["name"]) >= 0.8:
-                    best = g
-            f["_gc"] = best
-            matched += best is not None
+            par = byid.get(f["_parent"]) if lv >= 2 else None
+            pg = par.get("_gc") if par else None
+            cands = gc[lv]
+            if pg is not None:
+                sub = [g for g in gc[lv] if g.get(parent_key[lv]) == pg["id"]]
+                if sub:
+                    cands = sub
+            for g in cands:
+                ins = bool(g["lat"]) and inside(f, g["lon"], g["lat"])
+                sc = sim(name, g["name"]) + (0.6 if ins else 0.0)
+                if sc >= 0.62:
+                    pairs.append((sc, f["_id"], g["id"], f, g))
+        pairs.sort(key=lambda t: -t[0])
+        used_f, used_g = set(), set()
+        for sc, fid, gid, f, g in pairs:
+            if fid in used_f or gid in used_g:
+                continue
+            used_f.add(fid); used_g.add(gid)
+            f["_gc"] = g
+            matched += 1
+        for f in levels[lv]:
+            f.setdefault("_gc", None)
+        if lv >= 2:  # leftovers inside the same matched parent: pair what remains
+            groups = {}
+            for f in levels[lv]:
+                if f["_gc"] is None:
+                    par = byid.get(f["_parent"]); pg = par.get("_gc") if par else None
+                    if pg is not None:
+                        groups.setdefault(pg["id"], []).append(f)
+            for pgid, fl in groups.items():
+                left = [g for g in gc[lv] if g.get(parent_key[lv]) == pgid and g["id"] not in used_g]
+                cand = sorted(((sim(f["properties"]["shapeName"], g["name"]), f["_id"], g["id"], f, g) for f in fl for g in left), key=lambda t: -t[0])
+                uf, ug = set(), set()
+                for sc, fid, gid, f, g in cand:
+                    if fid in uf or gid in ug:
+                        continue
+                    if sc >= 0.3 or (len(fl) == 1 and len(left) == 1):
+                        uf.add(fid); ug.add(gid); used_g.add(gid); f["_gc"] = g; matched += 1; used_f.add(fid)
+        print(f"ADM{lv}: matched {len(used_f)}/{len(levels[lv])}", file=sys.stderr)
     print("matched with Bengali data:", matched, file=sys.stderr)
 
     # children counts
@@ -270,7 +301,7 @@ def build_bd():
             props = {
                 "id": f["_id"],
                 "p": f["_parent"],
-                "n": f["properties"]["shapeName"],
+                "n": g.get("name") or f["properties"]["shapeName"],
                 "b": g.get("bn_name", ""),
                 "iso": f["properties"].get("shapeISO", ""),
                 "area": round(f["_area"], 2),

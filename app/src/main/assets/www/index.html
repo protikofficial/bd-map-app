@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="bn">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<title>প্রো ওয়ার্ল্ড ম্যাপ</title>
+<title>World Map</title>
 <link rel="stylesheet" href="maplibre-gl.css">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -12,63 +12,105 @@
 <div id="map"></div>
 
 <header id="top">
-  <div class="row1">
-    <div id="crumbs"></div>
-    <button id="btnLang" aria-label="ভাষা">EN</button>
-    <button id="btnEarth" aria-label="পৃথিবী">🌍</button>
+  <div id="searchpill">
+    <span class="ico">🔍</span>
+    <input id="q" type="search" data-ph-bn="স্থান, ঠিকানা বা শহর খুঁজুন" data-ph-en="Search places, addresses, cities" autocomplete="off" enterkeyhint="search">
+    <button id="btnMenu" aria-label="Menu">⋮</button>
   </div>
-  <div class="searchbox">
-    <input id="q" type="search" placeholder="স্থান, ঠিকানা বা শহর খুঁজুন…" autocomplete="off" enterkeyhint="search">
-    <div id="results"></div>
-  </div>
+  <div id="results" class="results"></div>
+  <div id="chips"></div>
+  <div id="crumbs"></div>
 </header>
 
-<div id="side">
-  <button id="zin" aria-label="জুম ইন">+</button>
-  <button id="zout" aria-label="জুম আউট">−</button>
+<div id="fabs">
+  <button id="btnLayers" aria-label="Layers">◫</button>
   <button id="btn3d" aria-label="3D">3D</button>
-  <button id="btnSat" aria-label="স্যাটেলাইট">🛰</button>
-  <button id="btnRoute" aria-label="দূরত্ব ও রুট">🧭</button>
-  <button id="btnMe" aria-label="আমার অবস্থান">◎</button>
-  <button id="btnNorth" aria-label="উত্তর">N</button>
-  <button id="zhome" aria-label="শুরুতে ফিরুন">⌂</button>
+  <button id="btnNorth" aria-label="Compass"><span id="compass">➤</span></button>
+  <button id="btnMe" aria-label="My location">◎</button>
 </div>
+<button id="fabDir" aria-label="Directions">➤<small data-bn="রুট" data-en="Route">Route</small></button>
 
-<section id="route" class="hide">
-  <div class="rhead"><b>🧭 দূরত্ব ও রুট</b><button id="rClose">✕</button></div>
-  <div class="rline"><span class="ab" style="background:#1a73e8">A</span><div id="rA" class="rv"></div><button id="pickA" class="mini">বাছুন</button><button id="rMe" class="mini">◎</button></div>
-  <div class="rline"><span class="ab" style="background:#d93025">B</span><div id="rB" class="rv"></div><button id="pickB" class="mini">বাছুন</button><button id="rSwap" class="mini">⇅</button></div>
-  <div class="modes">
-    <button class="mode on" data-m="car">🚗 গাড়ি</button><button class="mode" data-m="bike">🚴 সাইকেল</button>
-    <button class="mode" data-m="foot">🚶 হাঁটা</button><button class="mode" data-m="air">✈ সরলরেখা</button>
-    <button id="rClear" class="mini">মুছুন</button>
+<section id="dir" class="hide">
+  <div class="dhead"><button id="dBack">←</button><b data-bn="রুট ও দূরত্ব" data-en="Directions & distance">Directions</b><button id="dSwap" title="swap">⇅</button></div>
+  <div class="dfield"><span class="dotA">A</span><input id="inA" autocomplete="off" data-ph-bn="শুরুর স্থান" data-ph-en="Start"><button id="mapA" class="mini" data-bn="ম্যাপে" data-en="On map">On map</button><button id="meA" class="mini">◎</button></div>
+  <div id="resA" class="results"></div>
+  <div class="dfield"><span class="dotB">B</span><input id="inB" autocomplete="off" data-ph-bn="গন্তব্য" data-ph-en="Destination"><button id="mapB" class="mini" data-bn="ম্যাপে" data-en="On map">On map</button></div>
+  <div id="resB" class="results"></div>
+  <div class="modes" id="modes">
+    <button data-m="car">🚗</button><button data-m="bike">🚴</button><button data-m="foot">🚶</button>
+    <button data-m="transit">🚆</button><button data-m="ship">🚢</button><button data-m="air">✈</button>
   </div>
-  <div id="rOut"></div>
+  <div id="dOut"></div>
+</section>
+
+<section id="navtop" class="hide"><div id="navArrow">⬆</div><div><div id="navDist"></div><div id="navText"></div><div id="navThen"></div></div></section>
+<section id="navbot" class="hide">
+  <div class="navstat"><b id="navEta"></b><span id="navRem"></span></div>
+  <button id="navMute" aria-label="Mute">🔊</button>
+  <button id="navExit" data-bn="বন্ধ" data-en="Exit">Exit</button>
+</section>
+
+<div id="scrim" class="hide"></div>
+<section id="menu" class="modal hide">
+  <div class="mtitle" data-bn="মেনু" data-en="Menu">Menu</div>
+  <button data-act="offline">⬇ <span data-bn="অফলাইন ম্যাপ" data-en="Offline maps">Offline maps</span></button>
+  <button data-act="measure">📏 <span data-bn="দূরত্ব মাপুন (একাধিক পয়েন্ট)" data-en="Measure distance">Measure distance</span></button>
+  <button data-act="earth">🌍 <span data-bn="পৃথিবীর তথ্য" data-en="About Earth">About Earth</span></button>
+  <button data-act="lang">🌐 <span data-bn="ভাষা: বাংলা → English" data-en="Language: English → বাংলা">Language</span></button>
+  <button data-act="home">⌂ <span data-bn="শুরুর গ্লোবে ফিরুন" data-en="Back to globe">Back to globe</span></button>
+  <div class="about">World Map · Design by Mujtahid Zaman Protik<br>Map data © OpenStreetMap contributors · OpenFreeMap · geoBoundaries · Natural Earth · Esri imagery · Wikipedia</div>
+</section>
+
+<section id="layers" class="modal hide">
+  <div class="mtitle" data-bn="ম্যাপের ধরন" data-en="Map type">Map type</div>
+  <div class="types">
+    <button data-base="default"><i class="t1"></i><span data-bn="সাধারণ" data-en="Default">Default</span></button>
+    <button data-base="sat"><i class="t2"></i><span data-bn="স্যাটেলাইট" data-en="Satellite">Satellite</span></button>
+    <button data-base="terrain"><i class="t3"></i><span data-bn="ভূমিরূপ" data-en="Terrain">Terrain</span></button>
+  </div>
+  <div class="mtitle" data-bn="বিস্তারিত" data-en="Details">Details</div>
+  <label class="sw"><input type="checkbox" id="swB3d" checked> <span data-bn="৩D বিল্ডিং" data-en="3D buildings">3D buildings</span></label>
+  <label class="sw"><input type="checkbox" id="swHill" checked> <span data-bn="পাহাড়ের ছায়া" data-en="Hillshade">Hillshade</span></label>
+  <label class="sw"><input type="checkbox" id="swLabels" checked> <span data-bn="নাম ও লেবেল" data-en="Labels">Labels</span></label>
+</section>
+
+<section id="offline" class="modal hide">
+  <div class="mtitle" data-bn="অফলাইন ম্যাপ" data-en="Offline maps">Offline maps</div>
+  <div class="note" id="offInfo"></div>
+  <label class="sw"><span data-bn="সর্বোচ্চ জুম" data-en="Max zoom">Max zoom</span> <input type="range" id="offZ" min="9" max="14" value="13"><b id="offZv">13</b></label>
+  <label class="sw"><input type="checkbox" id="offSat"> <span data-bn="স্যাটেলাইট ছবিও নামান (অনেক বেশি জায়গা লাগে)" data-en="Include satellite imagery (much larger)">Include satellite</span></label>
+  <div class="bar"><i id="offBar"></i></div>
+  <div class="note" id="offProg"></div>
+  <div class="btnrow"><button class="act" id="offGo" data-bn="এই এলাকা নামান" data-en="Download this area">Download this area</button><button class="act ghost" id="offCancel" data-bn="বাতিল" data-en="Cancel">Cancel</button></div>
+  <div class="note" id="offCache"></div>
+  <button class="link" id="offClear" data-bn="সংরক্ষিত ম্যাপ মুছুন" data-en="Clear saved maps">Clear saved maps</button>
 </section>
 
 <div id="loading">
   <svg class="logo" viewBox="0 0 120 120" aria-hidden="true">
     <defs>
-      <radialGradient id="g1" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#6cc4ff"/><stop offset=".55" stop-color="#1f6fb2"/><stop offset="1" stop-color="#06284d"/></radialGradient>
-      <radialGradient id="g2" cx="50%" cy="50%" r="50%"><stop offset=".8" stop-color="#5fb4ff" stop-opacity=".55"/><stop offset="1" stop-color="#5fb4ff" stop-opacity="0"/></radialGradient>
+      <radialGradient id="g1" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#7fd0ff"/><stop offset=".5" stop-color="#1f7fd0"/><stop offset="1" stop-color="#05224a"/></radialGradient>
+      <radialGradient id="g2" cx="50%" cy="50%" r="50%"><stop offset=".78" stop-color="#5fb4ff" stop-opacity=".6"/><stop offset="1" stop-color="#5fb4ff" stop-opacity="0"/></radialGradient>
+      <clipPath id="cp"><circle cx="60" cy="60" r="44"/></clipPath>
     </defs>
     <circle cx="60" cy="60" r="58" fill="url(#g2)"/>
     <circle cx="60" cy="60" r="44" fill="url(#g1)"/>
-    <g fill="#35b57a"><path d="M38 40l12-6 9 7-3 11 9 7-5 14-11 3-7-9-9-5 3-12z"/><path d="M70 36l10-3 8 8-4 8-9 1-5-8z"/><path d="M72 70l9 2 4 9-7 6-8-5z"/></g>
-    <ellipse cx="46" cy="40" rx="16" ry="9" fill="#fff" opacity=".18" transform="rotate(-30 46 40)"/>
+    <g clip-path="url(#cp)" fill="#3fc07f"><path d="M30 38l14-8 12 8-4 12 10 8-6 16-14 4-8-10-12-6 4-14z"/><path d="M68 30l14-4 10 10-5 10-12 2-6-10z"/><path d="M70 70l12 3 6 11-9 8-10-6z"/></g>
+    <g clip-path="url(#cp)" fill="none" stroke="#fff" stroke-opacity=".16"><ellipse cx="60" cy="60" rx="44" ry="16"/><ellipse cx="60" cy="60" rx="16" ry="44"/><ellipse cx="60" cy="60" rx="30" ry="44"/><line x1="16" y1="60" x2="104" y2="60"/></g>
+    <ellipse cx="45" cy="38" rx="17" ry="9" fill="#fff" opacity=".2" transform="rotate(-30 45 38)"/>
+    <circle cx="60" cy="60" r="44" fill="none" stroke="#9fd8ff" stroke-opacity=".5" stroke-width="1.2"/>
   </svg>
-  <div class="ltitle">প্রো ওয়ার্ল্ড ম্যাপ</div>
-  <div class="msg">Pro World Map</div>
-  <div class="lcredit">ডিজাইন বাই মুস্তাহিদ জামান প্রতীক</div>
+  <div class="ltitle">World Map</div>
+  <div class="msg" id="loadMsg">Loading…</div>
+  <div class="lcredit">Design by Mujtahid Zaman Protik</div>
 </div>
-
-<div id="credit">ডিজাইন বাই মুস্তাহিদ জামান প্রতীক</div>
 
 <section id="sheet">
   <div id="grab"></div>
   <div id="sheetHead"></div>
   <div id="sheetBody"></div>
 </section>
+<div id="toast"></div>
 
 <script src="maplibre-gl.js"></script>
 <script src="app.js"></script>
