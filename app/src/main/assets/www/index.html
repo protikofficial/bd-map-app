@@ -37,7 +37,7 @@
   <div class="dfield"><span class="dotB">B</span><input id="inB" autocomplete="off" data-ph-bn="গন্তব্য" data-ph-en="Destination"><button id="mapB" class="mini" data-bn="ম্যাপে" data-en="On map">On map</button></div>
   <div id="resB" class="results"></div>
   <div class="modes" id="modes">
-    <button data-m="car">🚗</button><button data-m="bike">🚴</button><button data-m="foot">🚶</button>
+    <button data-m="car">🚗</button><button data-m="bike">🚴</button><button data-m="foot">🚶</button><button data-m="run">🏃</button>
     <button data-m="transit">🚆</button><button data-m="ship">🚢</button><button data-m="air">✈</button>
   </div>
   <div id="dOut"></div>
@@ -57,8 +57,9 @@
   <button data-act="measure">📏 <span data-bn="দূরত্ব মাপুন (একাধিক পয়েন্ট)" data-en="Measure distance">Measure distance</span></button>
   <button data-act="earth">🌍 <span data-bn="পৃথিবীর তথ্য" data-en="About Earth">About Earth</span></button>
   <button data-act="lang">🌐 <span data-bn="ভাষা: বাংলা → English" data-en="Language: English → বাংলা">Language</span></button>
+  <button data-act="solar">🪐 <span data-bn="সৌরজগৎ" data-en="Solar system">Solar system</span></button>
   <button data-act="home">⌂ <span data-bn="শুরুর গ্লোবে ফিরুন" data-en="Back to globe">Back to globe</span></button>
-  <div class="about">World Map · Design by Mujtahid Zaman Protik<br>Map data © OpenStreetMap contributors · OpenFreeMap · geoBoundaries · Natural Earth · Esri imagery · Wikipedia</div>
+  <div class="about">World Map · Design by MUZTAHID ZAMAN PROTIK<br>Map data © OpenStreetMap contributors · OpenFreeMap · geoBoundaries · Natural Earth · Esri imagery · Wikipedia</div>
 </section>
 
 <section id="layers" class="modal hide">
@@ -72,6 +73,8 @@
   <label class="sw"><input type="checkbox" id="swB3d" checked> <span data-bn="৩D বিল্ডিং" data-en="3D buildings">3D buildings</span></label>
   <label class="sw"><input type="checkbox" id="swHill" checked> <span data-bn="পাহাড়ের ছায়া" data-en="Hillshade">Hillshade</span></label>
   <label class="sw"><input type="checkbox" id="swLabels" checked> <span data-bn="নাম ও লেবেল" data-en="Labels">Labels</span></label>
+  <div class="mtitle" data-bn="গ্রাফিক্স মান (ল্যাগ হলে 'স্মুথ' বাছুন)" data-en="Graphics quality (pick Smooth if it lags)">Graphics quality</div>
+  <div class="seg" id="qSeg"><button data-q="smooth"><span data-bn="স্মুথ" data-en="Smooth">Smooth</span></button><button data-q="balanced"><span data-bn="ব্যালান্সড" data-en="Balanced">Balanced</span></button><button data-q="sharp"><span data-bn="শার্প" data-en="Sharp">Sharp</span></button></div>
 </section>
 
 <section id="offline" class="modal hide">
@@ -86,23 +89,24 @@
   <button class="link" id="offClear" data-bn="সংরক্ষিত ম্যাপ মুছুন" data-en="Clear saved maps">Clear saved maps</button>
 </section>
 
+<div id="solar" class="hide">
+  <div id="solarUI">
+    <div id="solarTitle"><div class="sT1">WORLD MAP</div><div class="sT2" id="solarHint" data-bn="পৃথিবীতে ট্যাপ করে শুরু করুন" data-en="Tap the Earth to begin">Tap the Earth to begin</div></div>
+    <button id="solarSkip" data-bn="এড়িয়ে যান ›" data-en="Skip ›">Skip ›</button>
+    <div id="solarLabels"></div>
+    <div id="solarInfo"></div>
+    <div id="solarMsg"></div>
+    <div id="solarCredit">Design by MUZTAHID ZAMAN PROTIK</div>
+  </div>
+</div>
+
+<div id="lightbox" class="hide"><button id="lbClose" aria-label="Close">✕</button><img id="lbImg" alt=""><div id="lbCap"></div><a id="lbLink" target="_blank" rel="noopener">Wikimedia Commons ↗</a></div>
+
 <div id="loading">
-  <svg class="logo" viewBox="0 0 120 120" aria-hidden="true">
-    <defs>
-      <radialGradient id="g1" cx="35%" cy="30%" r="80%"><stop offset="0" stop-color="#7fd0ff"/><stop offset=".5" stop-color="#1f7fd0"/><stop offset="1" stop-color="#05224a"/></radialGradient>
-      <radialGradient id="g2" cx="50%" cy="50%" r="50%"><stop offset=".78" stop-color="#5fb4ff" stop-opacity=".6"/><stop offset="1" stop-color="#5fb4ff" stop-opacity="0"/></radialGradient>
-      <clipPath id="cp"><circle cx="60" cy="60" r="44"/></clipPath>
-    </defs>
-    <circle cx="60" cy="60" r="58" fill="url(#g2)"/>
-    <circle cx="60" cy="60" r="44" fill="url(#g1)"/>
-    <g clip-path="url(#cp)" fill="#3fc07f"><path d="M30 38l14-8 12 8-4 12 10 8-6 16-14 4-8-10-12-6 4-14z"/><path d="M68 30l14-4 10 10-5 10-12 2-6-10z"/><path d="M70 70l12 3 6 11-9 8-10-6z"/></g>
-    <g clip-path="url(#cp)" fill="none" stroke="#fff" stroke-opacity=".16"><ellipse cx="60" cy="60" rx="44" ry="16"/><ellipse cx="60" cy="60" rx="16" ry="44"/><ellipse cx="60" cy="60" rx="30" ry="44"/><line x1="16" y1="60" x2="104" y2="60"/></g>
-    <ellipse cx="45" cy="38" rx="17" ry="9" fill="#fff" opacity=".2" transform="rotate(-30 45 38)"/>
-    <circle cx="60" cy="60" r="44" fill="none" stroke="#9fd8ff" stroke-opacity=".5" stroke-width="1.2"/>
-  </svg>
+  <img class="logo" src="img/logo.png" alt="World Map">
   <div class="ltitle">World Map</div>
   <div class="msg" id="loadMsg">Loading…</div>
-  <div class="lcredit">Design by Mujtahid Zaman Protik</div>
+  <div class="lcredit">Design by MUZTAHID ZAMAN PROTIK</div>
 </div>
 
 <section id="sheet">
@@ -113,6 +117,8 @@
 <div id="toast"></div>
 
 <script src="maplibre-gl.js"></script>
+<script src="three.min.js"></script>
+<script src="solar.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

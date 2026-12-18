@@ -22,8 +22,12 @@ const CONTINENTS = [['Asia', 'এশিয়া', 90, 45], ['Africa', 'আফ�
 const OCEANS = [['Pacific Ocean', 'প্রশান্ত মহাসাগর', -150, 0], ['Atlantic Ocean', 'আটলান্টিক মহাসাগর', -35, 15], ['Indian Ocean', 'ভারত মহাসাগর', 80, -15],
   ['Arctic Ocean', 'আর্কটিক মহাসাগর', 0, 85], ['Southern Ocean', 'দক্ষিণ মহাসাগর', 0, -64]];
 const FONT = ['Noto Sans Bold'];
+const GLOBE_K = 155; // measured: MapLibre globe diameter in CSS px at zoom 0 (lat 22)
+const globeZoom = () => Math.max(0.4, Math.min(2.3, Math.log2(0.84 * Math.min(window.innerWidth, window.innerHeight) / GLOBE_K)));
+const QR = { smooth: 1, balanced: 1.5, sharp: 2 };
+const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* ignore */ } } };
 
-const S = { lang: 'bn', nav: [], sel: null, place: null, sheet: 'hidden', earth: false, children: [], spin: true, pickMode: null, base: 'default', terrain: false, cat: null, list: null, measure: null };
+const S = { lang: store.get('wm_lang') === 'bn' ? 'bn' : 'en', quality: 'balanced', qUser: false, media: null, nav: [], sel: null, place: null, sheet: 'hidden', earth: false, children: [], spin: false, pickMode: null, base: 'default', terrain: false, cat: null, list: null, measure: null };
 const D = { 0: [], 1: [], 2: [], 3: [], 4: [], by: {}, byId: {}, loaded: {}, gb: {} };
 let map = null, ready = false;
 
@@ -38,6 +42,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<
 const isBD = (f) => f.iso === 'BGD';
 const lvName = (f) => (isBD(f) ? (isBn() ? BD_LV : BD_LV_EN)[f.lv] : (isBn() ? GN_LV : GN_LV_EN)[f.lv]);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const qRatio = () => Math.min(window.devicePixelRatio || 1, QR[S.quality] || 1.5);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const T = (bn, en) => (isBn() ? bn : en);
 
@@ -187,12 +192,15 @@ function applyLabelLanguage() {
 
 async function initMap() {
   await loadLevel(0);
-  map = new maplibregl.Map({ container: 'map', style: STYLE_URL, center: [88, 22], zoom: 0.4, pitch: 0, maxPitch: 85, maxZoom: 20,
-    pixelRatio: Math.min(window.devicePixelRatio || 1, 2), attributionControl: false, fadeDuration: 120 });
+  const q0 = store.get('wm_q'); if (q0 && QR[q0]) { S.quality = q0; S.qUser = true; }
+  map = new maplibregl.Map({ container: 'map', style: STYLE_URL, center: [90, 22], zoom: globeZoom(), pitch: 0, maxPitch: 85, maxZoom: 20,
+    pixelRatio: qRatio(), attributionControl: false, fadeDuration: 80 });
   map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Boundaries © geoBoundaries, Natural Earth' }), 'bottom-right');
   map.on('error', (e) => console.warn('map error', e && e.error && e.error.message));
-  await Promise.race([new Promise((res) => map.once('style.load', res)),
-    sleep(25000).then(() => { throw new Error(T('ইন্টারনেট নেই এবং অফলাইন ম্যাপ সংরক্ষিত নেই', 'No internet and no saved offline map')); })]);
+  try {
+    await Promise.race([new Promise((res) => map.once('style.load', res)),
+      sleep(25000).then(() => { throw new Error(T('ইন্টারনেট নেই এবং অফলাইন ম্যাপ সংরক্ষিত নেই — ইন্টারনেট চালু করে আবার পৃথিবীতে ট্যাপ করুন', 'No internet and no saved offline map — turn on internet and tap the Earth again')); })]);
+  } catch (e) { try { map.remove(); } catch (e2) { /* ignore */ } map = null; ready = false; throw e; }
   try { map.setProjection({ type: 'globe' }); } catch (e) { console.warn(e); }
   try { map.setSky({ 'sky-color': '#2a74c9', 'horizon-color': '#8fd0ff', 'fog-color': '#8fd0ff', 'sky-horizon-blend': 0.5, 'horizon-fog-blend': 0.5, 'fog-ground-blend': 0.4,
     'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 1, 8, 0] }); } catch (e) { /* older engines */ }
@@ -200,31 +208,125 @@ async function initMap() {
   vecSrc = Object.keys(st.sources).find((k) => st.sources[k].type === 'vector');
   st.layers.forEach((l) => { const tf = l.layout && l.layout['text-font']; if (Array.isArray(tf)) tf.forEach((f) => typeof f === 'string' && FONTS.add(f)); });
   basemapFills = st.layers.filter((l) => l.type === 'fill').map((l) => l.id);
-  addLayers(); styleBuildings();
-  ready = true; applyLabelLanguage(); bindMapEvents();
+  addLayers(); styleBuildings(); tuneStyle(); captureLabelPaint();
+  ready = true; applyLabelLanguage(); bindMapEvents(); perfWatch();
   return true;
 }
 
+/* 3D buildings: estimated heights where OSM has none, colour variety, darker roof cap, map-fixed sun */
+const BH = ['coalesce', ['get', 'render_height'], 0];
+const BB = ['coalesce', ['get', 'render_min_height'], 0];
+const BID = ['to-number', ['coalesce', ['id'], 0], 0];
 function styleBuildings() {
-  const st = map.getStyle(); let have = false;
-  const colour = ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 8], 0, '#e9e2d6', 25, '#dcd2c4', 70, '#c9d3df', 160, '#b4c4d8', 320, '#98aecb'];
-  for (const l of st.layers) if (l.type === 'fill-extrusion') {
-    have = true;
+  const top = ['case', ['<=', BH, 6], ['+', 5.5, ['*', ['%', BID, 5], 1.2]], BH];
+  const hgt = ['max', top, ['+', BB, 1]];
+  const wallH = ['max', ['-', hgt, 0.8], ['+', BB, 0.4]];
+  const wall = ['case', ['has', 'colour'], ['to-color', ['get', 'colour'], '#e6dfd3'], ['>=', BH, 40], ['interpolate', ['linear'], BH, 40, '#d9dfe7', 100, '#c3d0e2', 250, '#a3b9d4'],
+    ['match', ['%', BID, 6], 0, '#efe6d8', 1, '#e3d3bf', 2, '#e9d9d0', 3, '#d5dce4', 4, '#ece5c8', 5, '#dccdc6', '#e6dfd3']];
+  const roof = ['case', ['>=', BH, 40], '#aeb9c6', ['match', ['%', BID, 6], 0, '#b8ab9c', 1, '#a9b2ba', 2, '#c4aa9a', 3, '#9ca5af', 4, '#b9b49d', 5, '#aa9d95', '#b3a89b']];
+  if (map.getLayer('building-3d')) map.setLayoutProperty('building-3d', 'visibility', 'none');
+  if (vecSrc) {
+    const before = firstSymbolId(); const flt = ['!', ['has', 'hide_3d']];
+    let facade = true; try { addFacadeImages(); } catch (e) { facade = false; }
+    if (facade) {
+      const pat = ['case', ['>=', BH, 40], 'wm-glass', ['match', ['%', BID, 6], 0, 'wm-f0', 1, 'wm-f1', 2, 'wm-f2', 3, 'wm-f3', 4, 'wm-f4', 'wm-f5']];
+      try {
+        map.addLayer({ id: 'app-bld-facade', type: 'fill-extrusion', source: vecSrc, 'source-layer': 'building', minzoom: 16.3, filter: ['all', flt, ['!', ['has', 'colour']]],
+          paint: { 'fill-extrusion-pattern': pat, 'fill-extrusion-height': wallH, 'fill-extrusion-base': BB, 'fill-extrusion-opacity': 0.96, 'fill-extrusion-vertical-gradient': true } }, before);
+        map.addLayer({ id: 'app-bld-walls-c', type: 'fill-extrusion', source: vecSrc, 'source-layer': 'building', minzoom: 16.3, filter: ['all', flt, ['has', 'colour']],
+          paint: { 'fill-extrusion-color': wall, 'fill-extrusion-height': wallH, 'fill-extrusion-base': BB, 'fill-extrusion-opacity': 0.96, 'fill-extrusion-vertical-gradient': true } }, before);
+      } catch (e) { console.warn('facade layer', e); facade = false; }
+    }
+    map.addLayer({ id: 'app-bld-walls', type: 'fill-extrusion', source: vecSrc, 'source-layer': 'building', minzoom: 13.4, maxzoom: facade ? 16.3 : 24, filter: flt,
+      paint: { 'fill-extrusion-color': wall, 'fill-extrusion-height': wallH, 'fill-extrusion-base': BB, 'fill-extrusion-opacity': 0.96, 'fill-extrusion-vertical-gradient': true } }, before);
+    map.addLayer({ id: 'app-bld-roofs', type: 'fill-extrusion', source: vecSrc, 'source-layer': 'building', minzoom: 13.4, filter: flt,
+      paint: { 'fill-extrusion-color': roof, 'fill-extrusion-height': hgt, 'fill-extrusion-base': wallH, 'fill-extrusion-opacity': 0.96, 'fill-extrusion-vertical-gradient': false } }, before);
+  }
+  try { map.setLight({ anchor: 'map', color: '#ffffff', intensity: 0.5, position: [1.5, 145, 52] }); } catch (e) { /* ignore */ }
+}
+const extrusionIds = () => ['app-bld-walls', 'app-bld-walls-c', 'app-bld-facade', 'app-bld-roofs'].filter((id) => map.getLayer(id));
+/* facade textures: a tiny canvas per wall tint (windows, floor lines) so buildings read as real structures, not plain slabs */
+const FAC = [['#efe6d8', '#5b7186'], ['#e3d3bf', '#4e6277'], ['#e9d9d0', '#587084'], ['#d5dce4', '#435a70'], ['#ece5c8', '#587089'], ['#dccdc6', '#4a6075']];
+function facadeData(wall, glass, kind) {
+  const W = 32, H = 32, c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d');
+  g.fillStyle = wall; g.fillRect(0, 0, W, H);
+  if (kind === 'glass') {
+    const gr = g.createLinearGradient(0, 0, W, H); gr.addColorStop(0, '#9fb6cf'); gr.addColorStop(0.5, '#6f8cab'); gr.addColorStop(1, '#8aa5c2');
+    g.fillStyle = gr; g.fillRect(0, 0, W, H); g.fillStyle = 'rgba(235,244,255,.85)'; g.fillRect(0, 0, W, 2); g.fillRect(0, 0, 2, H); g.fillStyle = 'rgba(40,60,85,.35)'; g.fillRect(0, H - 1, W, 1); g.fillStyle = 'rgba(255,255,255,.22)'; g.fillRect(4, 4, 10, 10);
+  } else {
+    g.fillStyle = 'rgba(0,0,0,.10)'; g.fillRect(0, 0, W, 2);               // floor slab line
+    g.fillStyle = 'rgba(255,255,255,.35)'; g.fillRect(0, 2, W, 1);
+    const wx = 7, wy = 7, ww = 18, wh = 16;
+    g.fillStyle = 'rgba(0,0,0,.28)'; g.fillRect(wx - 1, wy - 1, ww + 2, wh + 2);   // frame shadow
+    const gr = g.createLinearGradient(0, wy, 0, wy + wh); gr.addColorStop(0, '#a9c0d6'); gr.addColorStop(1, glass);
+    g.fillStyle = gr; g.fillRect(wx, wy, ww, wh);
+    g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(wx + ww / 2 - 0.5, wy, 1, wh); g.fillRect(wx, wy + wh / 2 - 0.5, ww, 1);   // mullions
+    g.fillStyle = 'rgba(255,255,255,.7)'; g.fillRect(wx - 2, wy + wh + 1, ww + 4, 2);       // sill
+  }
+  return g.getImageData(0, 0, W, H);
+}
+function addFacadeImages() {
+  FAC.forEach(([w, gl], i) => { if (!map.hasImage('wm-f' + i)) map.addImage('wm-f' + i, facadeData(w, gl, 'house'), { pixelRatio: 2 }); });
+  if (!map.hasImage('wm-glass')) map.addImage('wm-glass', facadeData('#8aa5c2', '', 'glass'), { pixelRatio: 2 });
+}
+
+/* more roads, more road names, more places */
+function tuneStyle() {
+  const zr = (id, a) => { if (map.getLayer(id)) { try { map.setLayerZoomRange(id, a, 24); } catch (e) { /* ignore */ } } };
+  zr('highway-name-major', 10.8); zr('highway-name-minor', 13.6); zr('highway-name-path', 14.6);
+  zr('poi_r1', 14.3); zr('poi_r7', 15.3); zr('poi_r20', 16.3);
+  zr('road_service_track', 13.8); zr('road_service_track_casing', 13.8);
+  const lw = (id, expr) => { if (map.getLayer(id)) { try { map.setPaintProperty(id, 'line-width', expr); } catch (e) { /* ignore */ } } };
+  lw('road_service_track', ['interpolate', ['exponential', 1.2], ['zoom'], 13.8, 0.5, 15, 1.3, 16, 2.4, 20, 8]);
+  lw('road_path_pedestrian', ['interpolate', ['exponential', 1.2], ['zoom'], 13.5, 0.6, 14, 1.3, 20, 10]);
+  ['highway-name-minor', 'highway-name-path', 'highway-name-major'].forEach((id) => {
+    if (!map.getLayer(id)) return;
+    try { map.setLayoutProperty(id, 'symbol-spacing', 190); map.setLayoutProperty(id, 'text-size', ['interpolate', ['linear'], ['zoom'], 12, 10.5, 14, 12.5, 18, 15]); } catch (e) { /* ignore */ }
+  });
+}
+
+/* label colours: dark-on-light for the map, white-on-dark over satellite / the space globe */
+const LBL = {};
+const GLOBE_LBL = ['label_country_1', 'label_country_2', 'label_country_3', 'label_state', 'label_city', 'label_city_capital', 'label_town', 'water_name_point_label', 'water_name_line_label'];
+function captureLabelPaint() {
+  for (const l of map.getStyle().layers) if (l.type === 'symbol' && !l.id.startsWith('app-')) LBL[l.id] = { tc: l.paint && l.paint['text-color'], th: l.paint && l.paint['text-halo-color'], tw: l.paint && l.paint['text-halo-width'] };
+}
+function themeLabels() {
+  const sat = S.base === 'sat';
+  for (const id in LBL) {
+    const o = LBL[id];
     try {
-      map.setPaintProperty(l.id, 'fill-extrusion-color', colour);
-      map.setPaintProperty(l.id, 'fill-extrusion-opacity', 0.94);
-      map.setPaintProperty(l.id, 'fill-extrusion-vertical-gradient', true);
-      map.setLayerZoomRange(l.id, 13.2, 24);
+      if (sat) { map.setPaintProperty(id, 'text-color', '#ffffff'); map.setPaintProperty(id, 'text-halo-color', 'rgba(6,12,22,0.88)'); map.setPaintProperty(id, 'text-halo-width', 1.6); }
+      else {
+        const g = GLOBE_LBL.includes(id);
+        map.setPaintProperty(id, 'text-color', g && typeof o.tc === 'string' ? ['interpolate', ['linear'], ['zoom'], 5.6, '#ffffff', 7.4, o.tc] : o.tc);
+        map.setPaintProperty(id, 'text-halo-color', g && typeof o.th === 'string' ? ['interpolate', ['linear'], ['zoom'], 5.6, 'rgba(4,14,30,0.85)', 7.4, o.th] : o.th);
+        map.setPaintProperty(id, 'text-halo-width', o.tw);
+      }
     } catch (e) { /* ignore */ }
   }
-  if (!have && vecSrc) {
-    map.addLayer({ id: 'app-buildings', type: 'fill-extrusion', source: vecSrc, 'source-layer': 'building', minzoom: 13.2,
-      paint: { 'fill-extrusion-color': colour, 'fill-extrusion-height': ['coalesce', ['get', 'render_height'], 8], 'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0],
-        'fill-extrusion-opacity': 0.94, 'fill-extrusion-vertical-gradient': true } }, firstSymbolId());
-  }
-  try { map.setLight({ anchor: 'viewport', color: '#ffffff', intensity: 0.42, position: [1.25, 210, 38] }); } catch (e) { /* ignore */ }
 }
-const extrusionIds = () => map.getStyle().layers.filter((l) => l.type === 'fill-extrusion').map((l) => l.id);
+
+/* graphics quality + automatic frame-rate protection */
+function applyVisibility() {
+  if (!ready) return; const q = S.quality, b3 = $('#swB3d').checked, hs = $('#swHill').checked;
+  const vis = (id, v) => { if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none'); };
+  vis('app-bld-walls', b3); vis('app-bld-walls-c', b3); vis('app-bld-facade', b3 && q !== 'smooth'); vis('app-bld-roofs', b3 && q !== 'smooth'); vis('app-hillshade', hs && q !== 'smooth');
+}
+function setQuality(q, user) {
+  S.quality = q; if (user) { S.qUser = true; store.set('wm_q', q); }
+  if (ready) { try { map.setPixelRatio(qRatio()); } catch (e) { /* ignore */ } applyVisibility(); }
+  document.querySelectorAll('#qSeg button').forEach((b) => b.classList.toggle('on', b.dataset.q === q));
+}
+const PERF = { ema: 16, last: 0, low: 0 };
+function perfWatch() {
+  map.on('render', () => { const t = performance.now(); if (PERF.last) { const dt = t - PERF.last; if (dt < 250) PERF.ema = PERF.ema * 0.9 + dt * 0.1; } PERF.last = t; });
+  setInterval(() => {
+    if (!ready || !map.isMoving() || S.qUser || S.quality === 'smooth') { PERF.low = 0; return; }
+    PERF.low = PERF.ema > 38 ? PERF.low + 1 : 0;
+    if (PERF.low >= 2) { PERF.low = 0; setQuality('smooth', false); toast(T('ম্যাপ মসৃণ রাখতে গ্রাফিক্স স্বয়ংক্রিয়ভাবে কমানো হয়েছে (লেয়ার মেনু থেকে বদলানো যাবে)', 'Graphics lowered automatically to keep the map smooth (change in the layers menu)'), 4200); }
+  }, 1500);
+}
 
 function addLayers() {
   const before = firstSymbolId();
@@ -233,11 +335,11 @@ function addLayers() {
   map.addLayer({ id: 'app-hillshade', type: 'hillshade', source: 'app-dem', minzoom: 5, paint: { 'hillshade-exaggeration': 0.3, 'hillshade-shadow-color': '#1b2a3a' } }, before);
   map.addSource('app-sat', { type: 'raster', tiles: ['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], tileSize: 256, maxzoom: 19, attribution: 'Imagery © Esri, Maxar, Earthstar Geographics' });
   map.addLayer({ id: 'app-sat', type: 'raster', source: 'app-sat', layout: { visibility: 'none' } }, second);
-  const colorExpr = ['case', ['==', ['get', 'bd'], true], '#2ecc8f', ['match', ['get', 'cont'], ...Object.entries(CONT_COLOR).flat(), '#aab4c0']];
   map.addSource('app-countries', { type: 'geojson', data: { type: 'FeatureCollection', features: D[0] }, maxzoom: 5, tolerance: 0.6 });
-  map.addLayer({ id: 'app-countries-fill', type: 'fill', source: 'app-countries', paint: { 'fill-color': colorExpr, 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 0, 0.92, 4.5, 0.8, 6.5, 0] } }, before);
-  map.addLayer({ id: 'app-countries-line', type: 'line', source: 'app-countries', paint: { 'line-color': '#0b2038', 'line-opacity': ['interpolate', ['linear'], ['zoom'], 0, 0.7, 7, 0.9], 'line-width': ['interpolate', ['linear'], ['zoom'], 0, 0.4, 6, 1.4] } }, before);
-  map.addLayer({ id: 'app-country-sel', type: 'fill', source: 'app-countries', filter: ['==', ['get', 'id'], ''], paint: { 'fill-color': '#ffffff', 'fill-opacity': 0.3 } }, before);
+  map.addLayer({ id: 'app-countries-fill', type: 'fill', source: 'app-countries', paint: { 'fill-color': '#ffffff', 'fill-opacity': 0.004 } }, before);
+  map.addLayer({ id: 'app-sat-globe', type: 'raster', source: 'app-sat', paint: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 0, 1, 4.8, 1, 7.4, 0], 'raster-fade-duration': 0 } }, 'app-countries-fill');
+  map.addLayer({ id: 'app-countries-line', type: 'line', source: 'app-countries', paint: { 'line-color': '#d7ecff', 'line-opacity': ['interpolate', ['linear'], ['zoom'], 0, 0.5, 5, 0.6, 7.2, 0], 'line-width': ['interpolate', ['linear'], ['zoom'], 0, 0.5, 5, 1.1] } }, before);
+  map.addLayer({ id: 'app-country-sel', type: 'fill', source: 'app-countries', filter: ['==', ['get', 'id'], ''], paint: { 'fill-color': '#ffffff', 'fill-opacity': 0.22 } }, before);
   map.addSource('app-drill', { type: 'geojson', data: emptyFC(), maxzoom: 13, tolerance: 0.4 });
   map.addLayer({ id: 'app-drill-fill', type: 'fill', source: 'app-drill', paint: { 'fill-color': ['match', ['get', 'col'], ...PALETTE.flatMap((c, i) => [i, c]), '#ccc'], 'fill-opacity': ['interpolate', ['linear'], ['zoom'], 8, 0.7, 13, 0.38, 16, 0.18] } }, before);
   map.addLayer({ id: 'app-drill-line', type: 'line', source: 'app-drill', paint: { 'line-color': '#10202e', 'line-width': ['interpolate', ['linear'], ['zoom'], 3, 0.8, 12, 2], 'line-opacity': 0.8 } }, before);
@@ -268,12 +370,14 @@ function addLayers() {
 function setBase(kind) {
   S.base = kind; const sat = kind === 'sat';
   map.setLayoutProperty('app-sat', 'visibility', sat ? 'visible' : 'none');
+  map.setLayoutProperty('app-sat-globe', 'visibility', sat ? 'none' : 'visible');
+  if (map.getLayer('natural_earth')) map.setLayoutProperty('natural_earth', 'visibility', sat ? 'none' : 'visible');
   basemapFills.forEach((id) => { try { map.setLayoutProperty(id, 'visibility', sat ? 'none' : 'visible'); } catch (e) { /* ignore */ } });
-  map.setLayoutProperty('app-countries-fill', 'visibility', sat ? 'none' : 'visible');
   S.terrain = kind === 'terrain';
   try { map.setPaintProperty('app-hillshade', 'hillshade-exaggeration', S.terrain ? 0.75 : 0.3); } catch (e) { /* ignore */ }
-  syncTerrain();
-  document.querySelectorAll('#layers .types button').forEach((b) => b.classList.toggle('on', b.dataset.base === kind));
+  extrusionIds().forEach((id) => map.setPaintProperty(id, 'fill-extrusion-opacity', sat ? 0.72 : 0.96));
+  themeLabels(); applyVisibility(); syncTerrain();
+  document.querySelectorAll('#layers .types button').forEach((b2) => b2.classList.toggle('on', b2.dataset.base === kind));
 }
 function syncTerrain() {
   try {
@@ -299,7 +403,7 @@ function bindMapEvents() {
   });
   let last = 0;
   (function spin(ts) {
-    if (S.spin && ready && !document.hidden && ts - last > 33) { last = ts; const c = map.getCenter(); c.lng -= 0.1; map.jumpTo({ center: c }); }
+    if (S.spin && ready && !document.hidden && ts - last > 33 && map.getZoom() < 4.5) { last = ts; const c = map.getCenter(); c.lng -= 0.1; map.jumpTo({ center: c }); }
     requestAnimationFrame(spin);
   })(0);
 }
@@ -330,7 +434,7 @@ function fitFeature(f, extra = {}) {
   map.fitBounds(bb, { padding: { top: 150, bottom: S.sheet === 'hidden' ? 70 : 250, left: 30, right: 30 }, duration: 2200, essential: true, maxZoom: 16, ...extra });
 }
 function select(f, opts = {}) {
-  S.sel = f; S.place = null; S.earth = false; S.list = null;
+  S.sel = f; S.place = null; S.earth = false; S.list = null; if (!f) S.media = null;
   S.sheet = f ? (opts.full ? 'full' : 'peek') : 'hidden';
   if (ready) {
     map.setFilter('app-country-sel', ['==', ['get', 'id'], f && f.lv === 0 ? P(f).id : '']);
@@ -372,6 +476,7 @@ function renderCrumbs() {
 function closeModals() { document.querySelectorAll('.modal').forEach((m) => m.classList.add('hide')); $('#scrim').classList.add('hide'); }
 function openModal(id) { closeModals(); $(id).classList.remove('hide'); $('#scrim').classList.remove('hide'); }
 window.__back = () => {
+  if (!$('#lightbox').classList.contains('hide')) { $('#lightbox').classList.add('hide'); return true; }
   if (N.on) { exitNav(); return true; }
   if (!$('#scrim').classList.contains('hide')) { closeModals(); return true; }
   if (S.measure) { endMeasure(); return true; }
@@ -421,8 +526,9 @@ function renderSheet() {
   head.innerHTML = `<div class="h1">${lead}<div><div class="title">${esc(nm(f))}</div>
     <div class="sub">${esc(nm2(f))}${nm2(f) ? ' · ' : ''}${esc(lvName(f))}${par ? ' · ' + esc(par) : ''}</div></div></div>
     <div class="chips">${chips(f).map((c) => `<span class="chip">${c}</span>`).join('')}</div><div class="hint">${T('▲ পুরো তথ্য দেখতে ট্যাপ করুন', '▲ Tap for details')}</div>`;
-  body.innerHTML = (isC ? countryBody(f) : unitBody(f)) + `<h3>${T('বিবরণ ও ইতিহাস', 'About')}</h3><div class="wiki" id="wiki"><span class="note">${T('উইকিপিডিয়া থেকে লোড হচ্ছে…', 'Loading from Wikipedia…')}</span></div>`;
-  body.scrollTop = 0; bindKids(body); applySheet(); loadWiki(f);
+  const mkey = P(f).id; if (!S.media || S.media.id !== mkey) { S.media = { id: mkey, photos: null, famous: null }; loadAreaMedia(f); }
+  body.innerHTML = `<div id="galWrap"></div><h3>${T('বিবরণ ও ইতিহাস', 'About')}</h3><div class="wiki" id="wiki"><span class="note">${T('উইকিপিডিয়া থেকে লোড হচ্ছে…', 'Loading from Wikipedia…')}</span></div><div id="famWrap"></div>` + (isC ? countryBody(f) : unitBody(f));
+  body.scrollTop = 0; bindKids(body); applySheet(); loadWiki(f); paintMedia();
 }
 
 function chips(f) {
@@ -472,43 +578,142 @@ function unitBody(f) {
   return h;
 }
 
-/* ------------------------------------------------------------ wikipedia */
+/* ------------------------------------------------------------ wikipedia: text, photos, famous places */
 const wikiCache = {};
+const fetchJ = async (url, ms = 12000) => { const ac = new AbortController(); const t = setTimeout(() => ac.abort(), ms); try { const r = await fetch(url, { signal: ac.signal }); if (!r.ok) throw new Error(r.status); return await r.json(); } finally { clearTimeout(t); } };
+const wapi = (host, params) => fetchJ(`https://${host}/w/api.php?` + new URLSearchParams({ format: 'json', origin: '*', action: 'query', ...params }));
 async function wikiQuery(host, params) {
-  const url = `https://${host}/w/api.php?` + new URLSearchParams({ format: 'json', origin: '*', action: 'query', redirects: '1', prop: 'extracts|pageimages|info', exintro: '1', explaintext: '1', inprop: 'url', piprop: 'thumbnail', pithumbsize: '420', exlimit: 'max', ...params });
-  const r = await fetch(url); if (!r.ok) throw new Error(r.status);
-  const j = await r.json(); return Object.values((j.query && j.query.pages) || {}).filter((p) => !p.missing && p.extract);
+  const j = await wapi(host, { redirects: '1', prop: 'extracts|pageimages|info|coordinates', exintro: '1', explaintext: '1', inprop: 'url', piprop: 'thumbnail', pithumbsize: '480', exlimit: 'max', colimit: 'max', ...params });
+  return Object.values((j.query && j.query.pages) || {}).filter((pg) => !pg.missing && pg.extract);
 }
 async function findWiki(spec) {
   const key = JSON.stringify(spec); if (wikiCache[key] !== undefined) return wikiCache[key];
   let res = null; const tm = spec.textMust || [];
-  const okText = (p) => tm.every((m) => p.extract.includes(m) || p.title.includes(m));
+  const okText = (pg) => tm.every((m) => pg.extract.includes(m) || pg.title.includes(m));
+  const okNear = (pg) => !spec.near || (pg.coordinates && pg.coordinates[0] && haversine(spec.near, [pg.coordinates[0].lon, pg.coordinates[0].lat]) < (spec.nearKm || 30));
+  const notDis = (pg) => !/\(দ্ব্যর্থতা নিরসন\)|may refer to|disambiguation/i.test(pg.extract.slice(0, 220)) && pg.extract.length > 60;
   try {
     for (const [host, titles] of spec.titles || []) { if (!titles.length) continue; const pages = await wikiQuery(host, { titles: titles.join('|') });
-      const ok = pages.filter((p) => !/\(দ্ব্যর্থতা নিরসন\)|may refer to|disambiguation/i.test(p.extract.slice(0, 220)) && p.extract.length > 60 && okText(p)); if (ok.length) { res = { page: ok[0], host }; break; } }
-    if (!res) for (const [host, q, must] of spec.search || []) { const pages = await wikiQuery(host, { generator: 'search', gsrsearch: q, gsrlimit: '5', exsentences: '6' }); pages.sort((a, b) => a.index - b.index);
-      const hit = pages.find((p) => must.every((m) => p.title.includes(m)) && p.extract.length > 60 && okText(p)); if (hit) { res = { page: hit, host }; break; } }
+      const ok = pages.filter((pg) => notDis(pg) && okText(pg) && okNear(pg)); if (ok.length) { res = { page: ok[0], host }; break; } }
+    if (!res) for (const [host, q, must] of spec.search || []) { const pages = await wikiQuery(host, { generator: 'search', gsrsearch: q, gsrlimit: '6', exsentences: '12' }); pages.sort((x, y) => x.index - y.index);
+      const hit = pages.find((pg) => must.every((m) => pg.title.includes(m)) && notDis(pg) && okText(pg) && okNear(pg)); if (hit) { res = { page: hit, host }; break; } }
   } catch (e) { res = { error: true }; }
   wikiCache[key] = res; return res;
 }
+const BAD_IMG = /flag|locator|location|logo|icon|symbol|seal|emblem|coat[ _]of|signature|diagram|chart|graph|commons-|wikidata|ambox|question|edit-|portal|stub|disambig|blank|banner|button|population|climate|demograph|election|template|increase|decrease|steady|\bmaps?\b|cartogram|administrative|\.svg|\.gif|\.tif|\.pdf|\.ogg|\.ogv|\.webm|\.mp3/i;
+function mapInfo(pg, order) {
+  const ii = pg.imageinfo && pg.imageinfo[0]; if (!ii || !ii.thumburl || ii.width < 480 || ii.height < 300) return null;
+  const em = ii.extmetadata || {};
+  const cap = ((em.ObjectName && em.ObjectName.value) || pg.title.replace(/^File:/, '').replace(/\.[a-z]+$/i, '').replace(/_/g, ' ')).replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim();
+  return { src: ii.thumburl, cap: cap.slice(0, 90), page: ii.descriptionurl, i: order && order.has(pg.title) ? order.get(pg.title) : (pg.index || 99) };
+}
+const IIP = { prop: 'imageinfo', iiprop: 'url|size|extmetadata', iiurlwidth: '640', iiextmetadatafilter: 'ObjectName|ImageDescription' };
+async function wikiGallery(host, title) {
+  const key = `g|${host}|${title}`; if (wikiCache[key]) return wikiCache[key];
+  let out = [];
+  try {
+    const j = await wapi(host, { titles: title, prop: 'images', imlimit: '120', redirects: '1' });
+    const pg = Object.values((j.query && j.query.pages) || {})[0];
+    const files = ((pg && pg.images) || []).map((i) => i.title).filter((t) => /\.(jpe?g|png|webp)$/i.test(t) && !BAD_IMG.test(t)).slice(0, 40);
+    if (files.length) {
+      const j2 = await wapi(host, { titles: files.join('|'), ...IIP }); const order = new Map(files.map((t, i) => [t, i]));
+      out = Object.values((j2.query && j2.query.pages) || {}).map((x) => mapInfo(x, order)).filter(Boolean).sort((x, y) => x.i - y.i).slice(0, 16);
+    }
+  } catch (e) { out = []; }
+  return (wikiCache[key] = out);
+}
+async function commonsNear(ll, radius = 300) {
+  const key = `c|${ll[0].toFixed(4)}|${ll[1].toFixed(4)}|${radius}`; if (wikiCache[key]) return wikiCache[key];
+  let out = [];
+  try {
+    const j = await wapi('commons.wikimedia.org', { generator: 'geosearch', ggscoord: `${ll[1]}|${ll[0]}`, ggsradius: String(radius), ggsnamespace: '6', ggslimit: '30', ...IIP });
+    out = Object.values((j.query && j.query.pages) || {}).filter((x) => /\.(jpe?g|png|webp)$/i.test(x.title) && !BAD_IMG.test(x.title)).sort((x, y) => (x.index || 0) - (y.index || 0)).map((x) => mapInfo(x)).filter(Boolean).slice(0, 14);
+  } catch (e) { out = []; }
+  return (wikiCache[key] = out);
+}
+const BAD_PLACE = /station|\bstop\b|street|avenue|boulevard|\broad\b|school|college|hospital|\bbank\b|company|commune|municipality|village in|\bunion\b|\bward\b|neighbou?rhood/i;
+async function famousPlaces(sp) {
+  const key = 'f|' + JSON.stringify([sp.cats, sp.ll && sp.ll.map((v) => v.toFixed(2)), sp.q, sp.bbox && sp.bbox.map((v) => v.toFixed(1))]); if (wikiCache[key]) return wikiCache[key];
+  const host = 'en.wikipedia.org';
+  const base = { prop: 'pageimages|pageviews|description|coordinates|langlinks', piprop: 'thumbnail', pithumbsize: '440', pvipdays: '30', colimit: 'max', lllang: 'bn', lllimit: 'max', redirects: '1' };
+  const reqs = [];
+  for (const c of sp.cats || []) reqs.push(wapi(host, { ...base, generator: 'categorymembers', gcmtitle: 'Category:' + c, gcmtype: 'page', gcmlimit: '60' }));
+  if (sp.ll) reqs.push(wapi(host, { ...base, generator: 'geosearch', ggscoord: `${sp.ll[1]}|${sp.ll[0]}`, ggsradius: '10000', ggslimit: '60' }));
+  if (sp.q) reqs.push(wapi(host, { ...base, generator: 'search', gsrsearch: sp.q, gsrnamespace: '0', gsrlimit: '40' }));
+  const rs = await Promise.allSettled(reqs); const seen = new Map();
+  rs.forEach((r, ri) => {
+    if (r.status !== 'fulfilled') return; const isSearch = !!sp.q && ri === reqs.length - 1;
+    for (const pg of Object.values((r.value.query && r.value.query.pages) || {})) {
+      if (!pg.thumbnail || /^(List of|Category:|Template:|Tourism in)/i.test(pg.title) || /disambiguation|list of/i.test(pg.description || '') || BAD_PLACE.test(pg.description || '')) continue;
+      const c = pg.coordinates && pg.coordinates[0]; const ll = c ? [c.lon, c.lat] : null;
+      if (isSearch && sp.bbox && !(ll && ll[0] >= sp.bbox[0] && ll[0] <= sp.bbox[2] && ll[1] >= sp.bbox[1] && ll[1] <= sp.bbox[3])) continue;
+      const views = Object.values(pg.pageviews || {}).reduce((a, v) => a + (v || 0), 0);
+      const ln = pg.langlinks && pg.langlinks[0]; const bn = ln ? (ln['*'] || ln.title || '') : '';
+      if (!seen.has(pg.title) || seen.get(pg.title).views < views) seen.set(pg.title, { title: pg.title, bn, desc: pg.description || '', img: pg.thumbnail.source, ll, views });
+    }
+  });
+  const list = [...seen.values()].filter((x) => x.ll).sort((x, y) => y.views - x.views).slice(0, 14);
+  return (wikiCache[key] = list);
+}
+function areaFamousSpec(f) {
+  const p = P(f), n = p.n, cats = [];
+  if (f.lv === 0) cats.push(`Tourist attractions in ${n}`, `Tourist attractions in the ${n}`, `World Heritage Sites in ${n}`, `World Heritage Sites in the ${n}`);
+  else if (isBD(f)) cats.push(`Tourist attractions in ${n} ${['', 'Division', 'District', 'Upazila', 'Union'][f.lv]}`, `Tourist attractions in ${n}`);
+  else cats.push(`Tourist attractions in ${n}`);
+  const par = f.lv > 0 ? parentOf(f) : null;
+  return { cats, ll: f.lv >= 2 ? f._c : null, q: `${n} ${par ? P(par).n : ''} tourist attractions landmarks`.replace(/\s+/g, ' '), bbox: f._bb || fullBbox(f.geometry) };
+}
+const galHtml = (g) => (g && g.length ? `<h3>${T('ছবি', 'Photos')}</h3><div class="gal">${g.map((x, i) => `<button data-g="${i}"><img loading="lazy" src="${esc(x.src)}" alt=""><em>${esc(x.cap)}</em></button>`).join('')}</div><div class="note">${T('ছবি: উইকিমিডিয়া কমন্স (বিভিন্ন লাইসেন্স) — ট্যাপ করে বড় করুন', 'Photos: Wikimedia Commons (various licences) — tap to enlarge')}</div>` : '');
+const famHtml = (l) => (l && l.length ? `<h3>${T('বিখ্যাত স্থান', 'Famous places')}</h3><div class="rail">${l.map((n, i) => `<button class="card big" data-f="${i}"><img loading="lazy" src="${esc(n.img)}" alt=""><div><b>${esc(isBn() && n.bn ? n.bn : n.title)}</b><small>${esc(n.desc)}</small></div></button>`).join('')}</div>` : '');
+function openLightbox(x) { $('#lbImg').src = x.src; $('#lbCap').textContent = x.cap; $('#lbLink').href = x.page || '#'; $('#lightbox').classList.remove('hide'); }
+function bindGallery(root, list) { root.querySelectorAll('.gal button').forEach((b) => b.addEventListener('click', () => openLightbox(list[+b.dataset.g]))); }
+function bindFamous(root, list) {
+  root.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => { const n = list[+b.dataset.f]; S.spin = false;
+    map.flyTo({ center: n.ll, zoom: 17, pitch: 60, duration: 3400, essential: true });
+    placeAt(n.ll, { title: isBn() && n.bn ? n.bn : n.title, kind: n.desc, tags: { wikipedia: `en:${n.title}` }, lines: [], noReverse: false }); }));
+}
+function paintMedia() {
+  const m = S.media; if (!m || !S.sel) return; const g = $('#galWrap'), fm = $('#famWrap');
+  if (g && m.photos) { g.innerHTML = galHtml(m.photos); bindGallery(g, m.photos); }
+  if (fm && m.famous) { fm.innerHTML = famHtml(m.famous); bindFamous(fm, m.famous); }
+}
+async function loadAreaMedia(f) {
+  const m = S.media;
+  findWiki(wikiSpec(f)).then(async (res) => { if (S.media !== m) return; let g = []; if (res && res.page) g = await wikiGallery(res.host, res.page.title); if (S.media !== m) return; m.photos = g; paintMedia(); });
+  famousPlaces(areaFamousSpec(f)).then((l) => { if (S.media !== m) return; m.famous = l; paintMedia(); }).catch(() => { /* ignore */ });
+}
 function wikiSpec(f) {
   const p = P(f);
-  if (f.lv === 0) return { titles: [['bn.wikipedia.org', [p.b].filter(Boolean)], ['en.wikipedia.org', [p.n]]] };
+  if (f.lv === 0) return { titles: isBn() ? [['bn.wikipedia.org', [p.b].filter(Boolean)], ['en.wikipedia.org', [p.n]]] : [['en.wikipedia.org', [p.n]], ['bn.wikipedia.org', [p.b].filter(Boolean)]] };
   const par = parentOf(f);
   if (!isBD(f)) { const pn = par ? P(par).n : ''; return { textMust: [], titles: [['en.wikipedia.org', [p.n, `${p.n}, ${pn}`]]], search: [['en.wikipedia.org', `${p.n} ${pn}`, [p.n.split(' ')[0]]]] }; }
   const b = p.b || '', n = p.n, sfx = ['', 'বিভাগ', 'জেলা', 'উপজেলা', 'ইউনিয়ন'][f.lv], sfxEn = ['', 'Division', 'District', 'Upazila', 'Union'][f.lv];
   const tm = f.lv >= 3 && par && P(par).b ? [P(par).b] : [];
-  if (f.lv < 4) return { textMust: tm, titles: [['bn.wikipedia.org', b ? [`${b} ${sfx}`] : []], ['en.wikipedia.org', tm.length ? [] : [`${n} ${sfxEn}`, `${n} ${sfxEn}, Bangladesh`]]], search: b ? [['bn.wikipedia.org', `${b} ${sfx} বাংলাদেশ`, [b]]] : [] };
+  if (f.lv < 4) {
+    const bnT = ['bn.wikipedia.org', b ? [`${b} ${sfx}`] : []], enT = ['en.wikipedia.org', tm.length ? [] : [`${n} ${sfxEn}`, `${n} ${sfxEn}, Bangladesh`]];
+    return { textMust: tm, titles: isBn() ? [bnT, enT] : [enT, bnT], search: b ? [['bn.wikipedia.org', `${b} ${sfx} বাংলাদেশ`, [b]]] : [] };
+  }
   const pb = par ? (P(par).b || '') : '';
   return { textMust: pb ? [pb] : [], titles: [['bn.wikipedia.org', b ? [`${b} ইউনিয়ন (${pb} উপজেলা)`, `${b} ইউনিয়ন`] : []]], search: b && pb ? [['bn.wikipedia.org', `${b} ইউনিয়ন ${pb} উপজেলা`, [b]]] : [] };
 }
 const loadWiki = (f) => loadWikiSpec(wikiSpec(f), f);
+const wikiParas = (t) => esc(t).replace(/\n{2,}/g, '<br><br>').replace(/\n/g, ' ');
 async function loadWikiSpec(spec, f) {
-  const el = $('#wiki'); if (!el) return; const cur = S.sel; const res = await findWiki(spec);
-  if (f && S.sel !== cur) return; const el2 = $('#wiki'); if (!el2) return;
-  if (!res || res.error || !res.page) { el2.innerHTML = `<span class="note">${res && res.error ? T('ইন্টারনেট সংযোগ নেই বা তথ্য আনা যায়নি।', 'Could not load (offline?).') : T('এই এলাকার জন্য উইকিপিডিয়ায় আলাদা নিবন্ধ পাওয়া যায়নি।', 'No Wikipedia article found.')}</span>`; return; }
-  const pg = res.page; let txt = pg.extract.trim(); if (txt.length > 1600) txt = txt.slice(0, txt.lastIndexOf(' ', 1600)) + '…';
-  el2.innerHTML = `${pg.thumbnail ? `<img src="${esc(pg.thumbnail.source)}" alt="">` : ''}${esc(txt).replace(/\n+/g, '<br><br>')}<div class="src">${T('সূত্র', 'Source')}: <a href="${esc(pg.fullurl)}" target="_blank" rel="noopener">${esc(pg.title)} — Wikipedia</a> (CC BY-SA)</div>`;
+  const el = $('#wiki'); if (!el) return null; const cur = S.sel; const res = await findWiki(spec);
+  if (f && S.sel !== cur) return null; const el2 = $('#wiki'); if (!el2) return null;
+  if (!res || res.error || !res.page) { el2.innerHTML = `<span class="note">${res && res.error ? T('ইন্টারনেট সংযোগ নেই বা তথ্য আনা যায়নি।', 'Could not load (offline?).') : T('এই স্থানের জন্য উইকিপিডিয়ায় আলাদা নিবন্ধ পাওয়া যায়নি।', 'No Wikipedia article found.')}</span>`; return res; }
+  const pg = res.page; let txt = pg.extract.trim(); if (txt.length > 2600) txt = txt.slice(0, txt.lastIndexOf(' ', 2600)) + '…';
+  el2.innerHTML = `${pg.thumbnail ? `<img src="${esc(pg.thumbnail.source)}" alt="">` : ''}${wikiParas(txt)}<div class="src">${T('সূত্র', 'Source')}: <a href="${esc(pg.fullurl)}" target="_blank" rel="noopener">${esc(pg.title)} — Wikipedia</a> (CC BY-SA)</div><button class="morebtn" id="wikiMore">${T('আরও পড়ুন ▾', 'Read more ▾')}</button>`;
+  const mb = $('#wikiMore'); if (mb) mb.onclick = async () => {
+    mb.textContent = T('লোড হচ্ছে…', 'Loading…');
+    try {
+      const j = await wapi(res.host, { titles: pg.title, prop: 'extracts', explaintext: '1', exsectionformat: 'wiki', redirects: '1' });
+      let full = (Object.values((j.query && j.query.pages) || {})[0] || {}).extract || ''; const lines = full.split('\n'); const out = []; let n = 0;
+      for (const ln of lines) { const h = ln.match(/^=+\s*(.+?)\s*=+$/); if (h) { if (/^(references|external links|see also|notes|further reading|bibliography|sources|citations|footnotes|সূত্র|তথ্যসূত্র|বহিঃসংযোগ|আরও দেখুন|টীকা|পাদটীকা)$/i.test(h[1])) break; out.push(`<h4>${esc(h[1])}</h4>`); } else if (ln.trim()) { out.push(`<p>${esc(ln)}</p>`); n += ln.length; } if (n > 14000) break; }
+      const cur2 = $('#wiki'); if (cur2) cur2.innerHTML = `${out.join('')}<div class="src">${T('সূত্র', 'Source')}: <a href="${esc(pg.fullurl)}" target="_blank" rel="noopener">${esc(pg.title)} — Wikipedia</a> (CC BY-SA)</div>`;
+    } catch (e) { mb.textContent = T('আনা যায়নি — আবার চেষ্টা করুন', 'Failed — tap to retry'); }
+  };
+  return res;
 }
 
 /* ------------------------------------------------------------ pins & places */
@@ -523,10 +728,10 @@ const TAGNAMES = { opening_hours: ['খোলার সময়', 'Opening hour
 
 async function placeAt(ll, preset) {
   S.spin = false; S.sel = null; S.earth = false; S.list = null;
-  const my = S.place = { ll, title: preset?.title || T('নির্বাচিত স্থান', 'Dropped pin'), kind: preset?.kind || '', lines: preset?.lines || [], tags: preset?.tags || {}, address: preset?.address || {}, osm: preset?.osm || '', loading: !preset?.noReverse, nearby: null, wiki: null };
+  const my = S.place = { ll, title: preset?.title || T('নির্বাচিত স্থান', 'Dropped pin'), kind: preset?.kind || '', lines: preset?.lines || [], tags: preset?.tags || {}, address: preset?.address || {}, osm: preset?.osm || '', loading: !preset?.noReverse, nearby: null, wiki: null, photos: null, famous: null, area: preset?.area || null };
   S.sheet = 'peek'; setPin(ll); renderSheet(); applySheet();
   const tasks = [];
-  if (!preset?.noReverse) tasks.push((async () => {
+  const rev = !preset?.noReverse ? (async () => {
     try {
       const r = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${ll[1]}&lon=${ll[0]}&zoom=18&addressdetails=1&extratags=1&namedetails=1&accept-language=${isBn() ? 'bn,en' : 'en'}`);
       const j = await r.json(); if (S.place !== my) return;
@@ -535,11 +740,44 @@ async function placeAt(ll, preset) {
       if (!my.kind) my.kind = [j.category, j.type].filter(Boolean).join(' / ');
       my.osm = j.osm_type && j.osm_id ? `https://www.openstreetmap.org/${j.osm_type}/${j.osm_id}` : '';
     } catch (e) { my.loading = false; my.lines = [T('ঠিকানা আনা যায়নি (ইন্টারনেট?)', 'Could not load address (offline?)')]; }
-  })());
-  tasks.push(loadNearby(ll).then((n) => { if (S.place === my) my.nearby = n; }));
+  })() : Promise.resolve();
+  tasks.push(rev.then(() => { if (S.place === my) renderSheet(); }));
+  if (!my.area) tasks.push(loadNearby(ll).then((n) => { if (S.place === my) my.nearby = n; }));
+  tasks.push(rev.then(() => loadPlaceMedia(my)));
   await Promise.all(tasks); if (S.place === my) renderSheet();
 }
 
+const LANDMARKISH = /tourism|historic|man_made|attraction|monument|museum|castle|temple|mosque|church|palace|tower|stadium|university|park|library|fort|zoo|garden|shrine|cathedral|bridge|memorial|ruins|beach|waterfall|lake|mountain|peak|airport|station/i;
+function placeFamousSpec(my) {
+  let bb = null; const b = my.area && my.area.bbox;
+  if (b) bb = [Math.min(b[0][0], b[1][0]), Math.min(b[0][1], b[1][1]), Math.max(b[0][0], b[1][0]), Math.max(b[0][1], b[1][1])];
+  const small = !bb || (bb[2] - bb[0] < 1.5 && bb[3] - bb[1] < 1.5);
+  return { cats: [`Tourist attractions in ${my.title}`], ll: small ? my.ll : null, q: `${my.title} ${(my.area && my.area.sub ? my.area.sub.split(',').pop().trim() : '')} tourist attractions landmarks`.replace(/\s+/g, ' '), bbox: bb };
+}
+async function loadPlaceMedia(my) {
+  try {
+    let host = null, title = null; const tag = my.tags.wikipedia; const hadTag = !!tag;
+    if (tag && /^[a-z-]+:/.test(tag)) { const [lang, ...rest] = tag.split(':'); host = `${lang}.wikipedia.org`; title = rest.join(':'); }
+    else if (my.title && (my.area || LANDMARKISH.test(`${my.kind} ${my.title}`))) {
+      const first = my.title.split(/[\s,]+/)[0]; const hs = isBn() ? ['bn.wikipedia.org', 'en.wikipedia.org'] : ['en.wikipedia.org', 'bn.wikipedia.org'];
+      const country = my.area && my.area.sub ? my.area.sub.split(',').pop().trim() : '';
+      const res = await findWiki({ titles: hs.map((h) => [h, [my.title]]), search: [['en.wikipedia.org', `${my.title} ${country}`.trim(), [first]]], near: my.ll, nearKm: my.area ? 80 : 25 });
+      if (res && res.page) { host = res.host; title = res.page.title; my.tags.wikipedia = `${host.split('.')[0]}:${title}`; }
+    }
+    if (S.place !== my) return;
+    if (my.tags.wikipedia && !hadTag) renderSheet();
+    const famP = my.area ? famousPlaces(placeFamousSpec(my)).then((fl) => { if (S.place === my) { my.famous = fl; paintPlaceMedia(my); } }).catch(() => { /* ignore */ }) : null;
+    let g = host ? await wikiGallery(host, title) : [];
+    if (g.length < 5) { const c = await commonsNear(my.ll, my.area ? 3000 : 250); const have = new Set(g.map((x) => x.src)); g = g.concat(c.filter((x) => !have.has(x.src))).slice(0, 16); }
+    if (S.place === my) { my.photos = g; paintPlaceMedia(my); }
+    if (famP) await famP;
+  } catch (e) { /* ignore */ }
+}
+function paintPlaceMedia(my) {
+  if (S.place !== my) return; const g = $('#galWrap'), f = $('#famWrap');
+  if (g && my.photos) { g.innerHTML = galHtml(my.photos); bindGallery(g, my.photos); }
+  if (f && my.famous) { f.innerHTML = famHtml(my.famous); bindFamous(f, my.famous); }
+}
 async function loadNearby(ll) {
   try {
     const host = isBn() ? 'bn.wikipedia.org' : 'en.wikipedia.org';
@@ -557,18 +795,19 @@ function renderPlace() {
   const addr = ['house_number', 'road', 'neighbourhood', 'suburb', 'city_district', 'city', 'town', 'village', 'county', 'state', 'postcode', 'country'].filter((k) => a[k]).map((k) => row(esc(k.replace('_', ' ')), esc(a[k])));
   const info = Object.keys(TAGNAMES).filter((k) => ex[k]).map((k) => row(T(...TAGNAMES[k]), /^https?:\/\//.test(ex[k]) ? `<a href="${esc(ex[k])}">${esc(ex[k])}</a>` : (k.includes('phone') ? `<a href="tel:${esc(ex[k])}">${esc(ex[k])}</a>` : esc(ex[k]))));
   const near = pl.nearby || [];
-  let h = '';
-  h += `<h3>${T('ঠিকানা', 'Address')}</h3>` + (rows(addr) || `<div class="note">${esc(pl.lines.join(' '))}</div>`);
-  if (info.length) h += `<h3>${T('তথ্য', 'Info')}</h3>${rows(info)}`;
-  h += `<h3>${T('অবস্থান', 'Location')}</h3>` + rows([row(T('অক্ষাংশ, দ্রাঘিমাংশ', 'Lat, Lon'), `${pl.ll[1].toFixed(6)}, ${pl.ll[0].toFixed(6)} <button class="mini" id="pCopy">${T('কপি', 'Copy')}</button>`), pl.osm ? row('OpenStreetMap', `<a href="${esc(pl.osm)}">${T('দেখুন ↗', 'Open ↗')}</a>`) : '']);
+  let h = `<div id="galWrap">${galHtml(pl.photos)}</div>`;
   if (ex.wikipedia) h += `<h3>${T('বিবরণ', 'About')}</h3><div class="wiki" id="wiki"><span class="note">…</span></div>`;
+  h += `<div id="famWrap">${famHtml(pl.famous)}</div>`;
+  h += `<h3>${pl.area ? T('অবস্থান', 'Located in') : T('ঠিকানা', 'Address')}</h3>` + (rows(addr) || `<div class="note">${esc(pl.lines.join(' '))}</div>`);
+  if (info.length) h += `<h3>${T('তথ্য', 'Info')}</h3>${rows(info)}`;
   if (near.length) h += `<h3>${T('কাছাকাছি উল্লেখযোগ্য স্থান', 'Notable places nearby')}</h3><div class="rail">${near.map((n, i) => `<button class="card" data-n="${i}">${n.img ? `<img src="${esc(n.img)}" alt="">` : '<div class="ph"></div>'}<div>${esc(n.title)}<small>${esc(n.desc)}</small></div></button>`).join('')}</div>`;
-  body.innerHTML = h;
+  h += `<h3>${T('অবস্থান', 'Location')}</h3>` + rows([row(T('অক্ষাংশ, দ্রাঘিমাংশ', 'Lat, Lon'), `${pl.ll[1].toFixed(6)}, ${pl.ll[0].toFixed(6)} <button class="mini" id="pCopy">${T('কপি', 'Copy')}</button>`), pl.osm ? row('OpenStreetMap', `<a href="${esc(pl.osm)}">${T('দেখুন ↗', 'Open ↗')}</a>`) : '']);
+  body.innerHTML = h; bindGallery(body, pl.photos || []); bindFamous(body, pl.famous || []);
   $('#pDir').onclick = () => { setPoint('B', pl.ll, pl.title, { calc: false }); openDir(); if (!R.A) useMyLocationAsA(); };
   $('#pStart').onclick = async () => { setPoint('B', pl.ll, pl.title, { calc: false }); openDir(); await useMyLocationAsA({ calc: false }); if (R.A) { await calcRoutes(); if (R.routes.length) startNav(false); } };
   $('#pShare').onclick = () => shareText(`${pl.title}\n${googleUrl(pl.ll)}`);
   const cp = $('#pCopy'); if (cp) cp.onclick = () => { try { navigator.clipboard.writeText(`${pl.ll[1].toFixed(6)}, ${pl.ll[0].toFixed(6)}`); toast(T('কপি হয়েছে', 'Copied')); } catch (e) { toast('—'); } };
-  body.querySelectorAll('.card').forEach((c) => c.addEventListener('click', () => { const n = near[+c.dataset.n]; map.flyTo({ center: n.ll, zoom: 17, pitch: 60, duration: 3000, essential: true }); placeAt(n.ll, { title: n.title, kind: n.desc, tags: { wikipedia: `${n.host.split('.')[0]}:${n.title}` }, lines: [], noReverse: false }); }));
+  body.querySelectorAll('.card[data-n]').forEach((c) => c.addEventListener('click', () => { const n = near[+c.dataset.n]; map.flyTo({ center: n.ll, zoom: 17, pitch: 60, duration: 3000, essential: true }); placeAt(n.ll, { title: n.title, kind: n.desc, tags: { wikipedia: `${n.host.split('.')[0]}:${n.title}` }, lines: [], noReverse: false }); }));
   if (ex.wikipedia) loadWikiTag(ex.wikipedia);
   applySheet();
 }
@@ -661,35 +900,42 @@ async function geocode(q) {
   }
   return items;
 }
-function attachSearch(input, box, onPick) {
+function attachSearch(input, box, onPick, extras) {
   let timer = 0, seq = 0;
+  const showExtras = () => {
+    if (!extras) return; const list = extras();
+    box.innerHTML = list.map((x, i) => `<button class="sr ${x.cls || ''}" data-x="${i}"><span class="si">${x.icon}</span><div><b>${esc(x.title)}</b>${x.sub ? `<span class="s">${esc(x.sub)}</span>` : ''}</div></button>`).join('');
+    box.querySelectorAll('.sr').forEach((b) => b.addEventListener('click', () => { box.innerHTML = ''; input.blur(); list[+b.dataset.x].run(); }));
+  };
+  if (extras) input.addEventListener('focus', () => { try { input.select(); } catch (e) { /* ignore */ } showExtras(); });
   async function run(q) {
     if (q.length < 2) return; const my = ++seq; box.innerHTML = `<div class="sr note">${T('খোঁজা হচ্ছে…', 'Searching…')}</div>`;
     try {
       const items = await geocode(q); if (my !== seq) return;
       if (!items.length) { box.innerHTML = `<div class="sr note">${T('কিছু পাওয়া যায়নি', 'No results')}</div>`; return; }
       box.innerHTML = items.map((it, i) => `<button class="sr" data-i="${i}"><span class="si">${KEYICON[it.key] || '📍'}</span><div><b>${esc(it.title)}</b><span class="s">${esc(it.sub)}</span></div></button>`).join('');
-      box.querySelectorAll('.sr').forEach((b) => b.addEventListener('click', () => { const it = items[+b.dataset.i]; box.innerHTML = ''; input.value = it.title; input.blur(); onPick(it); }));
+      box.querySelectorAll('.sr').forEach((b) => b.addEventListener('click', () => { const it = items[+b.dataset.i]; box.innerHTML = ''; input.value = it.title; input.blur(); pushRecent(it); onPick(it); }));
     } catch (e) { box.innerHTML = `<div class="sr note">${T('সার্চ করা যায়নি (ইন্টারনেট নেই?)', 'Search failed (offline?)')}</div>`; }
   }
-  input.addEventListener('input', () => { clearTimeout(timer); const q = input.value.trim(); if (q.length < 2) { box.innerHTML = ''; return; } timer = setTimeout(() => run(q), 420); });
+  input.addEventListener('input', () => { clearTimeout(timer); const q = input.value.trim(); if (q.length < 2) { if (!q) showExtras(); else box.innerHTML = ''; return; } timer = setTimeout(() => run(q), 420); });
   input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { clearTimeout(timer); run(input.value.trim()); input.blur(); } });
 }
 function gotoItem(it) {
   S.spin = false; clearPois();
   const landmark = ['tourism', 'historic', 'man_made'].includes(it.key);
+  const area = ['place', 'boundary'].includes(it.key) || ['city', 'state', 'country', 'county', 'district'].includes(it.type);
   const pad = { top: 150, bottom: 260, left: 30, right: 30 };
   if (landmark && S.base !== 'sat') { setBase('sat'); toast(T('স্যাটেলাইট ভিউ চালু হয়েছে (লেয়ার বাটন থেকে বদলানো যাবে)', 'Satellite view on (change it from the layers button)'), 3800); }
   if (it.bbox && (it.bbox[1][0] - it.bbox[0][0] > 0 || it.bbox[1][1] - it.bbox[0][1] > 0)) {
-    const area = ['place', 'boundary'].includes(it.key) || ['city', 'state', 'country', 'county', 'district'].includes(it.type);
     map.fitBounds(it.bbox, { padding: pad, duration: 3000, maxZoom: landmark ? 18.5 : 17, pitch: area ? 35 : 62, essential: true });
   } else map.flyTo({ center: it.ll, zoom: 17.5, pitch: 62, duration: 3200, essential: true });
-  placeAt(it.ll, { title: it.title, kind: [it.key, it.value].filter(Boolean).join(' / '), lines: [it.sub], osm: it.osm });
+  placeAt(it.ll, { title: it.title, kind: area ? [it.type || it.value || '', (it.sub || '').split(',').pop().trim()].filter(Boolean).join(' · ') : [it.key, it.value].filter(Boolean).join(' / '), lines: [it.sub], osm: it.osm, noReverse: area, area: area ? { bbox: it.bbox, sub: it.sub } : null });
 }
 
 /* ------------------------------------------------------------ directions */
 const R = { A: null, B: null, an: '', bn: '', mode: 'car', routes: [], sel: 0 };
-const OSRM = { car: 'routed-car', bike: 'routed-bike', foot: 'routed-foot' };
+const OSRM = { car: 'routed-car', bike: 'routed-bike', foot: 'routed-foot', run: 'routed-foot' };
+const RUN_FACTOR = 0.5; // running ≈ 10 km/h, OSRM foot ≈ 5 km/h
 const N = { on: false, sim: false, muted: false, line: [], cum: [], total: 0, steps: [], stepStart: [], seg: 0, spoken: {}, watch: null, timer: null, off: 0, rerouting: false, heading: 0, route: null, simAlong: 0 };
 const bearing = (a, b) => { const r = Math.PI / 180, y = Math.sin((b[0] - a[0]) * r) * Math.cos(b[1] * r), x = Math.cos(a[1] * r) * Math.sin(b[1] * r) - Math.sin(a[1] * r) * Math.cos(b[1] * r) * Math.cos((b[0] - a[0]) * r); return (Math.atan2(y, x) / r + 360) % 360; };
 const coordStr = (ll) => `${ll[1].toFixed(5)}, ${ll[0].toFixed(5)}`;
@@ -704,13 +950,24 @@ function setPoint(which, ll, name, opts = {}) {
   R[which] = ll; R[which === 'A' ? 'an' : 'bn'] = name || coordStr(ll); $(which === 'A' ? '#inA' : '#inB').value = name || coordStr(ll); drawAB();
   if (opts.calc !== false && R.A && R.B) calcRoutes();
 }
-function useMyLocationAsA(opts = {}) {
+function useMyLocation(which, opts = {}) {
   return new Promise((res) => {
-    if (!navigator.geolocation) { res(); return; }
-    navigator.geolocation.getCurrentPosition((pos) => { const ll = [pos.coords.longitude, pos.coords.latitude]; showMe(ll); setPoint('A', ll, T('আমার অবস্থান', 'My location'), opts); res(); },
-      () => { toast(T('অবস্থান পাওয়া যায়নি — লোকেশন অনুমতি দিন বা শুরুর স্থান লিখুন', 'Location unavailable — allow location or type a start point')); res(); }, { enableHighAccuracy: true, timeout: 15000 });
+    if (!navigator.geolocation) { toast(T('এই ডিভাইসে লোকেশন সুবিধা নেই', 'Location is not available on this device')); res(false); return; }
+    toast(T('আপনার অবস্থান খোঁজা হচ্ছে…', 'Finding your location…'), 1600);
+    navigator.geolocation.getCurrentPosition((pos) => { const ll = [pos.coords.longitude, pos.coords.latitude]; showMe(ll); setPoint(which, ll, T('আপনার অবস্থান', 'Your location'), opts); res(true); },
+      () => { toast(T('অবস্থান পাওয়া যায়নি — ফোনের লোকেশন (GPS) চালু ও অনুমতি দিন, অথবা জায়গার নাম লিখুন', 'Location unavailable — turn on GPS/allow permission, or type a place')); res(false); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 5000 });
   });
 }
+const useMyLocationAsA = (opts) => useMyLocation('A', opts);
+const getRecents = () => { try { return JSON.parse(store.get('wm_recent') || '[]'); } catch (e) { return []; } };
+function pushRecent(it) { if (!it || !it.ll || !it.title) return; const r = getRecents().filter((x) => x.title !== it.title); r.unshift({ title: it.title, sub: it.sub || '', ll: it.ll }); store.set('wm_recent', JSON.stringify(r.slice(0, 8))); }
+const dirExtras = (which) => () => {
+  const ex = [{ icon: '📍', cls: 'myloc', title: T('আপনার অবস্থান', 'Your location'), sub: T('বর্তমান লোকেশন ব্যবহার করুন', 'Use my current location'), run: () => useMyLocation(which) },
+    { icon: '🗺', title: T('ম্যাপে বেছে নিন', 'Choose on map'), sub: '', run: () => $(which === 'A' ? '#mapA' : '#mapB').click() }];
+  for (const r of getRecents().slice(0, 5)) ex.push({ icon: '🕘', title: r.title, sub: r.sub, run: () => setPoint(which, r.ll, r.title) });
+  return ex;
+};
+const sumHtml = (st, routeM) => `<div class="sum"><span>📏 ${T('সরলরেখায় দূরত্ব', 'Straight-line distance')} <b>${fmtKm(st)}</b></span>${routeM != null ? `<span>🛣 ${T('রুট অনুযায়ী', 'By route')} <b>${fmtKm(routeM / 1000)}</b></span>` : ''}</div>`;
 function showMe(ll) { if (!meMarker) { const el = document.createElement('div'); el.className = 'me'; meMarker = new maplibregl.Marker({ element: el }).setLngLat(ll).addTo(map); } else meMarker.setLngLat(ll); }
 
 function instrBoth(s) {
@@ -741,29 +998,29 @@ function arrowOf(s) {
 
 async function calcRoutes() {
   if (!R.A || !R.B) return; drawAB(); const out = $('#dOut'); R.routes = []; R.sel = 0; clearRouteLines();
-  const straight = haversine(R.A, R.B); const bounds = new maplibregl.LngLatBounds(R.A, R.A).extend(R.B);
+  const straight = R.straight = haversine(R.A, R.B); const bounds = new maplibregl.LngLatBounds(R.A, R.A).extend(R.B);
   const fit = () => { S.spin = false; map.fitBounds(bounds, { padding: { top: 260, bottom: 120, left: 40, right: 40 }, duration: 2000, pitch: 0, maxZoom: 17 }); };
   if (R.mode === 'air' || R.mode === 'ship') {
     const spd = R.mode === 'air' ? 850 : 35, extra = R.mode === 'air' ? 1800 : 0;
     map.getSource('app-route').setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: greatCircle(R.A, R.B) }, properties: {} });
-    out.innerHTML = `<div class="big">${fmtKm(straight)} <small>· ${T('আনুমানিক ', '≈ ')}${fmtDur(straight / spd * 3600 + extra)}</small></div><div class="note">${R.mode === 'air' ? T('সরলরেখার (গ্রেট-সার্কেল) দূরত্ব; সময় = ৮৫০ কিমি/ঘণ্টা + ৩০ মিনিট। আসল ফ্লাইট রুট ও সময় ভিন্ন হতে পারে।', 'Great-circle distance; time = 850 km/h + 30 min. Real flights differ.') : T('সরলরেখার দূরত্ব; জাহাজের আসল সমুদ্রপথ বাঁকা ও দীর্ঘ হয়। সময় ধরা হয়েছে ৩৫ কিমি/ঘণ্টা গতিতে।', 'Straight-line distance; real shipping lanes are longer. Time assumes 35 km/h.')}</div>`;
+    out.innerHTML = `${sumHtml(straight)}<div class="big">${fmtDur(straight / spd * 3600 + extra)} <small>· ${R.mode === 'air' ? '✈' : '🚢'} ${T('আনুমানিক', 'estimated')}</small></div><div class="note">${R.mode === 'air' ? T('সরলরেখার (গ্রেট-সার্কেল) দূরত্ব; সময় = ৮৫০ কিমি/ঘণ্টা + ৩০ মিনিট। আসল ফ্লাইট রুট ও সময় ভিন্ন হতে পারে।', 'Great-circle distance; time = 850 km/h + 30 min. Real flights differ.') : T('সরলরেখার দূরত্ব; জাহাজের আসল সমুদ্রপথ বাঁকা ও দীর্ঘ হয়। সময় ধরা হয়েছে ৩৫ কিমি/ঘণ্টা গতিতে।', 'Straight-line distance; real shipping lanes are longer. Time assumes 35 km/h.')}</div>`;
     fit(); return;
   }
   if (R.mode === 'transit') {
     map.getSource('app-route').setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: [R.A, R.B] }, properties: {} });
     const gm = `https://www.google.com/maps/dir/?api=1&origin=${R.A[1]},${R.A[0]}&destination=${R.B[1]},${R.B[0]}&travelmode=transit`;
-    out.innerHTML = `<div class="big">${fmtKm(straight)} <small>· ${T('সরলরেখা', 'straight line')}</small></div><div class="note">${T('ট্রেন/বাসের সময়সূচি বিশ্বজুড়ে বিনামূল্যে পাওয়া যায় না। নিচের লিংকে গুগল ম্যাপে ট্রানজিট রুট খুলবে।', 'Worldwide train/bus timetables are not available for free. The link below opens transit directions in Google Maps.')}</div><div class="btnrow"><a class="act" style="text-decoration:none;text-align:center" href="${gm}">🚆 ${T('গুগল ম্যাপে ট্রানজিট দেখুন', 'Transit in Google Maps')}</a></div>`;
+    out.innerHTML = `${sumHtml(straight)}<div class="note">${T('ট্রেন/বাসের সময়সূচি বিশ্বজুড়ে বিনামূল্যে পাওয়া যায় না। নিচের লিংকে গুগল ম্যাপে ট্রানজিট রুট খুলবে।', 'Worldwide train/bus timetables are not available for free. The link below opens transit directions in Google Maps.')}</div><div class="btnrow"><a class="act" style="text-decoration:none;text-align:center" href="${gm}">🚆 ${T('গুগল ম্যাপে ট্রানজিট দেখুন', 'Transit in Google Maps')}</a></div>`;
     fit(); return;
   }
   out.innerHTML = `<div class="note">${T('রুট খোঁজা হচ্ছে…', 'Finding routes…')}</div>`;
   try {
     const r = await fetch(`https://routing.openstreetmap.de/${OSRM[R.mode]}/route/v1/driving/${R.A.join(',')};${R.B.join(',')}?overview=full&geometries=geojson&steps=true&alternatives=true`);
     const j = await r.json(); if (!j.routes || !j.routes.length) throw new Error('no route');
-    R.routes = j.routes; R.routes.forEach((rt) => rt.geometry.coordinates.forEach((c) => bounds.extend(c)));
+    R.routes = j.routes; if (R.mode === 'run') R.routes.forEach((rt) => { rt.duration *= RUN_FACTOR; }); R.routes.forEach((rt) => rt.geometry.coordinates.forEach((c) => bounds.extend(c)));
     renderRoutes(); fit();
   } catch (e) {
     map.getSource('app-route').setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: greatCircle(R.A, R.B) }, properties: {} });
-    out.innerHTML = `<div class="big">${fmtKm(straight)}</div><div class="note">${T('এই মাধ্যমে রুট পাওয়া যায়নি (বা ইন্টারনেট নেই — দুই স্থান সম্ভবত সড়কপথে যুক্ত নয়)। সরলরেখার দূরত্ব দেখানো হলো।', 'No route found (or offline — the places may not be connected by road). Showing straight-line distance.')}</div>`;
+    out.innerHTML = `${sumHtml(straight)}<div class="note">${T('এই মাধ্যমে রুট পাওয়া যায়নি (বা ইন্টারনেট নেই — দুই স্থান সম্ভবত সড়কপথে যুক্ত নয়)। সরলরেখার দূরত্ব দেখানো হলো।', 'No route found (or offline — the places may not be connected by road). Showing straight-line distance.')}</div>`;
     fit();
   }
 }
@@ -774,7 +1031,7 @@ function renderRoutes() {
   const fastest = Math.min(...R.routes.map((x) => x.duration));
   const cards = R.routes.map((rt, i) => `<div class="rc ${i === R.sel ? 'sel' : ''}" data-i="${i}"><div><b>${fmtDur(rt.duration)}</b><br><small>${fmtKm(rt.distance / 1000)}</small></div>${rt.duration === fastest ? `<span class="tag">${T('দ্রুততম', 'Fastest')}</span>` : ''}</div>`).join('');
   const steps = sel.legs[0].steps.map((s) => `<li><i>${arrowOf(s)}</i><span>${esc(instr(s))}</span><em>${fmtKm(s.distance / 1000)}</em></li>`).join('');
-  out.innerHTML = cards + `<div class="btnrow"><button class="act green" id="goNav">▶ ${T('নেভিগেশন শুরু', 'Start navigation')}</button><button class="act ghost" id="goSim">${T('সিমুলেশন', 'Simulate')}</button></div><details><summary>${T('ধাপে ধাপে নির্দেশনা', 'Step-by-step')} (${bnNum(sel.legs[0].steps.length)})</summary><ol class="steps">${steps}</ol></details>`;
+  out.innerHTML = sumHtml(R.straight || haversine(R.A, R.B), sel.distance) + cards + `<div class="btnrow"><button class="act green" id="goNav">▶ ${T('নেভিগেশন শুরু', 'Start navigation')}</button><button class="act ghost" id="goSim">${T('সিমুলেশন', 'Simulate')}</button></div><details><summary>${T('ধাপে ধাপে নির্দেশনা', 'Step-by-step')} (${bnNum(sel.legs[0].steps.length)})</summary><ol class="steps">${steps}</ol></details>`;
   out.querySelectorAll('.rc').forEach((c) => c.addEventListener('click', () => { R.sel = +c.dataset.i; renderRoutes(); }));
   $('#goNav').onclick = () => startNav(false); $('#goSim').onclick = () => startNav(true);
 }
@@ -845,7 +1102,7 @@ async function reroute(p) {
   N.rerouting = true; speak('রুট থেকে সরে গেছেন, নতুন রুট খোঁজা হচ্ছে', 'Rerouting'); toast(T('নতুন রুট খোঁজা হচ্ছে…', 'Rerouting…'));
   try {
     const r = await fetch(`https://routing.openstreetmap.de/${OSRM[R.mode] || 'routed-car'}/route/v1/driving/${p.join(',')};${R.B.join(',')}?overview=full&geometries=geojson&steps=true`);
-    const j = await r.json(); if (j.routes && j.routes[0]) { prepNav(j.routes[0]); R.routes = [j.routes[0]]; R.sel = 0; map.getSource('app-route').setData({ type: 'Feature', geometry: j.routes[0].geometry, properties: {} }); }
+    const j = await r.json(); if (j.routes && j.routes[0]) { if (R.mode === 'run') j.routes[0].duration *= RUN_FACTOR; prepNav(j.routes[0]); R.routes = [j.routes[0]]; R.sel = 0; map.getSource('app-route').setData({ type: 'Feature', geometry: j.routes[0].geometry, properties: {} }); }
   } catch (e) { toast(T('নতুন রুট পাওয়া যায়নি', 'Reroute failed')); }
   N.off = 0; N.rerouting = false;
 }
@@ -869,8 +1126,9 @@ function drawMeasure() {
 function renderMeasure() {
   const pts = S.measure.pts; let tot = 0; for (let i = 1; i < pts.length; i++) tot += haversine(pts[i - 1], pts[i]);
   $('#sheetHead').innerHTML = `<div class="h1"><span class="flag">📏</span><div><div class="title">${T('দূরত্ব মাপা', 'Measure distance')}</div><div class="sub">${bnNum(pts.length)} ${T('টি পয়েন্ট', 'points')}</div></div></div>
-    <div class="big" style="margin-top:6px">${fmtKm(tot)}</div><div class="btnrow"><button class="act ghost" id="mUndo">↶ ${T('পূর্বাবস্থা', 'Undo')}</button><button class="act ghost" id="mClear">${T('মুছুন', 'Clear')}</button><button class="act" id="mDone">${T('শেষ', 'Done')}</button></div>`;
+    <div class="big" style="margin-top:6px">${fmtKm(tot)}</div><div class="btnrow"><button class="act ghost" id="mMe">📍 ${T('আমার অবস্থান', 'My location')}</button><button class="act ghost" id="mUndo">↶ ${T('পূর্বাবস্থা', 'Undo')}</button><button class="act ghost" id="mClear">${T('মুছুন', 'Clear')}</button><button class="act" id="mDone">${T('শেষ', 'Done')}</button></div>`;
   $('#sheetBody').innerHTML = pts.length > 1 ? rows(pts.slice(1).map((p, i) => row(`${i + 1} → ${i + 2}`, fmtKm(haversine(pts[i], p))))) : `<div class="note">${T('অন্তত দুটি পয়েন্ট বাছুন।', 'Pick at least two points.')}</div>`;
+  $('#mMe').onclick = () => { if (!navigator.geolocation) return; navigator.geolocation.getCurrentPosition((pos) => { const ll = [pos.coords.longitude, pos.coords.latitude]; showMe(ll); map.easeTo({ center: ll, duration: 800 }); addMeasure(ll); }, () => toast(T('অবস্থান পাওয়া যায়নি — GPS চালু করুন', 'Location unavailable — turn on GPS')), { enableHighAccuracy: true, timeout: 15000 }); };
   $('#mUndo').onclick = () => { pts.pop(); drawMeasure(); renderSheet(); }; $('#mClear').onclick = () => { pts.length = 0; drawMeasure(); renderSheet(); }; $('#mDone').onclick = endMeasure; applySheet();
 }
 
@@ -918,9 +1176,10 @@ function applyLangUI() {
   document.querySelectorAll('[data-bn]').forEach((el) => { el.textContent = el.dataset[S.lang]; });
   document.querySelectorAll('[data-ph-bn]').forEach((el) => { el.placeholder = isBn() ? el.dataset.phBn : el.dataset.phEn; });
   renderChips(); renderCrumbs(); renderSheet(); if (R.routes.length) renderRoutes();
+  if (window.Solar && Solar.isOn()) Solar.setLang(S.lang);
   if (ready) applyLabelLanguage();
 }
-function toggleLang() { S.lang = isBn() ? 'en' : 'bn'; applyLangUI(); }
+function toggleLang() { S.lang = isBn() ? 'en' : 'bn'; store.set('wm_lang', S.lang); applyLangUI(); }
 function locateMe() {
   if (!navigator.geolocation) return; S.spin = false;
   navigator.geolocation.getCurrentPosition((pos) => { const ll = [pos.coords.longitude, pos.coords.latitude]; showMe(ll); map.flyTo({ center: ll, zoom: 16.5, pitch: 55, duration: 3000, essential: true }); },
@@ -928,17 +1187,19 @@ function locateMe() {
 }
 function wireUI() {
   attachSearch($('#q'), $('#results'), gotoItem);
-  attachSearch($('#inA'), $('#resA'), (it) => { setPoint('A', it.ll, it.title); });
-  attachSearch($('#inB'), $('#resB'), (it) => { setPoint('B', it.ll, it.title); });
+  attachSearch($('#inA'), $('#resA'), (it) => { setPoint('A', it.ll, it.title); }, dirExtras('A'));
+  attachSearch($('#inB'), $('#resB'), (it) => { setPoint('B', it.ll, it.title); }, dirExtras('B'));
   $('#btnMenu').onclick = () => openModal('#menu'); $('#scrim').onclick = closeModals;
   $('#menu').addEventListener('click', (e) => { const b = e.target.closest('button[data-act]'); if (!b) return; const a = b.dataset.act; closeModals();
     if (a === 'offline') { openModal('#offline'); updateOffInfo(); } else if (a === 'measure') startMeasure(); else if (a === 'lang') toggleLang();
     else if (a === 'earth') { S.sel = null; S.place = null; S.list = null; S.earth = true; S.sheet = 'full'; renderSheet(); applySheet(); }
-    else if (a === 'home') { clearAll(); S.nav = []; S.children = []; showDrill([]); renderCrumbs(); S.spin = true; map.easeTo({ center: [88, 22], zoom: 1.7, pitch: 0, bearing: 0, duration: 2800 }); } });
+    else if (a === 'solar') showSolar();
+    else if (a === 'home') { clearAll(); S.nav = []; S.children = []; showDrill([]); renderCrumbs(); S.spin = true; map.easeTo({ center: [90, 22], zoom: globeZoom(), pitch: 0, bearing: 0, duration: 2800 }); } });
   $('#btnLayers').onclick = () => { openModal('#layers'); setBase(S.base); };
   document.querySelectorAll('#layers .types button').forEach((b) => b.addEventListener('click', () => setBase(b.dataset.base)));
-  $('#swB3d').onchange = (e) => extrusionIds().forEach((id) => map.setLayoutProperty(id, 'visibility', e.target.checked ? 'visible' : 'none'));
-  $('#swHill').onchange = (e) => map.setLayoutProperty('app-hillshade', 'visibility', e.target.checked ? 'visible' : 'none');
+  $('#swB3d').onchange = applyVisibility; $('#swHill').onchange = applyVisibility;
+  document.querySelectorAll('#qSeg button').forEach((b) => b.addEventListener('click', () => setQuality(b.dataset.q, true)));
+  $('#lbClose').onclick = () => $('#lightbox').classList.add('hide'); $('#lightbox').addEventListener('click', (e) => { if (e.target.id === 'lightbox') $('#lightbox').classList.add('hide'); });
   $('#swLabels').onchange = (e) => map.getStyle().layers.filter((l) => l.type === 'symbol' && !l.id.startsWith('app-')).forEach((l) => map.setLayoutProperty(l.id, 'visibility', e.target.checked ? 'visible' : 'none'));
   $('#btn3d').onclick = () => { S.spin = false; const on = map.getPitch() > 10; map.easeTo({ pitch: on ? 0 : 60, duration: 1100 }); $('#btn3d').classList.toggle('on', !on); };
   $('#btnNorth').onclick = () => map.easeTo({ bearing: 0, duration: 700 });
@@ -947,7 +1208,7 @@ function wireUI() {
   $('#dBack').onclick = closeDir; $('#dSwap').onclick = () => { [R.A, R.B, R.an, R.bn] = [R.B, R.A, R.bn, R.an]; $('#inA').value = R.an; $('#inB').value = R.bn; drawAB(); if (R.A && R.B) calcRoutes(); };
   $('#mapA').onclick = () => { S.pickMode = 'A'; toast(T('ম্যাপে ট্যাপ করে শুরুর স্থান বাছুন', 'Tap the map to pick the start')); $('#dir').classList.add('hide'); setTimeout(() => $('#dir').classList.remove('hide'), 50); };
   $('#mapB').onclick = () => { S.pickMode = 'B'; toast(T('ম্যাপে ট্যাপ করে গন্তব্য বাছুন', 'Tap the map to pick the destination')); };
-  $('#meA').onclick = () => useMyLocationAsA();
+  $('#meA').onclick = () => useMyLocation('A');
   document.querySelectorAll('#modes button').forEach((b) => b.addEventListener('click', () => { R.mode = b.dataset.m; syncModes(); if (R.A && R.B) calcRoutes(); }));
   $('#navExit').onclick = exitNav; $('#navMute').onclick = () => { N.muted = !N.muted; $('#navMute').textContent = N.muted ? '🔇' : '🔊'; if (N.muted && window.Android) window.Android.stopSpeak(); };
   $('#offZ').oninput = updateOffInfo; $('#offSat').onchange = updateOffInfo; $('#offGo').onclick = startOffline;
@@ -955,17 +1216,52 @@ function wireUI() {
   $('#offClear').onclick = () => { if (window.Android && confirm(T('সংরক্ষিত সব ম্যাপ মুছে ফেলবেন?', 'Delete all saved maps?'))) { window.Android.clearCache(); updateOffInfo(); } };
 }
 
+/* ------------------------------------------------------------ solar-system intro → map */
+let mapPromise = null, entering = false;
+function ensureMap() {
+  if (!mapPromise) {
+    mapPromise = (async () => {
+      await initMap(); wireUI(); renderCrumbs(); setQuality(S.quality); setBase('default');
+      window.__dbg = { S, D, R, N, drill, select, map, placeAt, setBase, calcRoutes, setPoint, startNav, runCategory, gotoItem, setQuality, globeZoom };
+      Promise.all([1, 2, 3, 4].map(loadLevel));
+    })().catch((e) => { mapPromise = null; throw e; });
+  }
+  return mapPromise;
+}
+const waitIdle = (ms) => new Promise((res) => { let d = false; const f = () => { if (!d) { d = true; res(); } }; map.once('idle', f); setTimeout(f, ms); });
+const solarOpts = () => ({ root: $('#solar'), labels: $('#solarLabels'), info: $('#solarInfo'), lang: S.lang, earthUrl: 'img/earth.jpg', specUrl: 'img/earth_spec.jpg', onEarth: () => enterMap(true) });
+async function enterMap(dive) {
+  if (entering) return; entering = true; const msg = $('#solarMsg'); msg.textContent = ''; msg.style.pointerEvents = 'none'; msg.onclick = null;
+  const solarOn = !!(window.Solar && Solar.isOn());
+  try {
+    const z = globeZoom(); const mp = ensureMap();
+    if (dive && solarOn) await Promise.all([Solar.dive({ lon: 90, lat: 22, diameterPx: GLOBE_K * Math.pow(2, z), duration: 3200 }), mp.catch(() => null)]);
+    msg.textContent = T('ম্যাপ লোড হচ্ছে…', 'Loading map…'); await mp; msg.textContent = '';
+    map.jumpTo({ center: [90, 22], zoom: z, pitch: 0, bearing: 0 }); S.spin = false;
+    await waitIdle(7000);
+    if (solarOn) { $('#solar').classList.add('fade'); await sleep(950); Solar.destroy(); }
+    S.spin = true;
+  } catch (e) {
+    const m = e && e.message ? e.message : String(e);
+    if (solarOn) { msg.textContent = m + ' ↻'; msg.style.pointerEvents = 'auto'; msg.onclick = () => enterMap(false); } else toast(m, 6000);
+  } finally { entering = false; }
+}
+async function showSolar() {
+  if (window.Solar && Solar.isOn()) return; closeModals(); S.spin = false;
+  $('#solar').classList.remove('fade'); $('#solarMsg').textContent = '';
+  try { await Solar.start(solarOpts()); } catch (e) { toast(T('৩D ইন্ট্রো চালানো যায়নি', '3D intro is not available on this device')); S.spin = true; }
+}
+
 /* ------------------------------------------------------------ boot */
 (async function boot() {
-  const t0 = performance.now(); $('#loadMsg').textContent = T('ম্যাপ লোড হচ্ছে…', 'Loading map…');
+  const t0 = performance.now(); $('#loadMsg').textContent = T('লোড হচ্ছে…', 'Loading…');
   renderChips(); applyLangUI();
-  try { await initMap(); wireUI(); renderCrumbs(); setBase('default'); }
-  catch (e) { console.error(e); $('#loadMsg').textContent = e.message; return; }
-  window.__dbg = { S, D, R, N, drill, select, map, placeAt, setBase, calcRoutes, setPoint, startNav, runCategory, gotoItem };
-  await sleep(Math.max(0, 2600 - (performance.now() - t0)));
+  fetch(STYLE_URL).catch(() => { /* warm the cache */ }); fetch('https://tiles.openfreemap.org/planet').catch(() => { /* warm the cache */ });
+  let ok = true;
+  try { await Solar.start(solarOpts()); } catch (e) { console.error(e); ok = false; }
+  $('#solarSkip').onclick = () => enterMap(false);
+  await sleep(Math.max(0, 1900 - (performance.now() - t0)));
   $('#loading').classList.add('hide2'); setTimeout(() => $('#loading').classList.add('hide'), 1000);
-  map.easeTo({ zoom: 1.7, duration: 3500, easing: (t) => 1 - Math.pow(1 - t, 3) });
-  Promise.all([1, 2, 3, 4].map(loadLevel));
+  if (!ok) { $('#solar').classList.add('hide'); await enterMap(false); }
 })();
 })();
-
