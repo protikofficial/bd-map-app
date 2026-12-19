@@ -38,7 +38,7 @@ public class TileCache {
 
     private static final Set<String> HOSTS = new HashSet<>(Arrays.asList(
             "tiles.openfreemap.org", "server.arcgisonline.com", "s3.amazonaws.com",
-            "media.githubusercontent.com", "bn.wikipedia.org", "en.wikipedia.org", "upload.wikimedia.org", "commons.wikimedia.org"));
+            "media.githubusercontent.com", "bn.wikipedia.org", "en.wikipedia.org", "upload.wikimedia.org", "commons.wikimedia.org", "www.wikidata.org"));
     private static final Pattern TILE = Pattern.compile(".*/\\d+/\\d+/\\d+(\\.\\w+)?$");
     private static final Pattern STATIC = Pattern.compile(".*\\.(pbf|png|jpg|jpeg|webp|geojson|woff2?)$");
 

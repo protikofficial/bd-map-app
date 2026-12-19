@@ -15,8 +15,8 @@ const ECON_BN = { '1. Developed region: G7': 'উন্নত অঞ্চল (G
   '5. Emerging region: G20': 'উদীয়মান অর্থনীতি (G20)', '6. Developing region': 'উন্নয়নশীল অঞ্চল', '7. Least developed region': 'স্বল্পোন্নত অঞ্চল' };
 const BD_LV = ['দেশ', 'বিভাগ', 'জেলা', 'উপজেলা', 'ইউনিয়ন'];
 const BD_LV_EN = ['Country', 'Division', 'District', 'Upazila', 'Union'];
-const GN_LV = ['দেশ', 'রাজ্য/প্রদেশ (স্তর ১)', 'জেলা/কাউন্টি (স্তর ২)', 'উপ-জেলা (স্তর ৩)', 'স্তর ৪'];
-const GN_LV_EN = ['Country', 'State/Province (L1)', 'District/County (L2)', 'Sub-district (L3)', 'Level 4'];
+const GN_LV = ['দেশ', 'রাজ্য/প্রদেশ (স্তর ১)', 'জেলা/কাউন্টি (স্তর ২)', 'উপ-জেলা (স্তর ৩)', 'স্তর ৪', 'স্তর ৫'];
+const GN_LV_EN = ['Country', 'State/Province (L1)', 'District/County (L2)', 'Sub-district (L3)', 'Level 4', 'Level 5'];
 const CONTINENTS = [['Asia', 'এশিয়া', 90, 45], ['Africa', 'আফ্রিকা', 20, 5], ['Europe', 'ইউরোপ', 15, 52], ['North America', 'উত্তর আমেরিকা', -100, 45],
   ['South America', 'দক্ষিণ আমেরিকা', -60, -15], ['Oceania', 'ওশেনিয়া', 135, -25], ['Antarctica', 'অ্যান্টার্কটিকা', 0, -80]];
 const OCEANS = [['Pacific Ocean', 'প্রশান্ত মহাসাগর', -150, 0], ['Atlantic Ocean', 'আটলান্টিক মহাসাগর', -35, 15], ['Indian Ocean', 'ভারত মহাসাগর', 80, -15],
@@ -40,7 +40,14 @@ const bnNum = (n) => Number(n).toLocaleString(isBn() ? 'bn-BD' : 'en-US', { maxi
 const dec = (n, d = 1) => Number(n).toLocaleString(isBn() ? 'bn-BD' : 'en-US', { maximumFractionDigits: d });
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const isBD = (f) => f.iso === 'BGD';
-const lvName = (f) => (isBD(f) ? (isBn() ? BD_LV : BD_LV_EN)[f.lv] : (isBn() ? GN_LV : GN_LV_EN)[f.lv]);
+const TM = { state: ['State', 'রাজ্য'], prov: ['Province', 'প্রদেশ'], county: ['County', 'কাউন্টি'], dist: ['District', 'জেলা'], muni: ['Municipality', 'পৌরসভা / মিউনিসিপ্যালিটি'], pref: ['Prefecture', 'প্রিফেকচার'],
+  region: ['Region', 'অঞ্চল'], dept: ['Department', 'ডিপার্টমেন্ট'], arr: ['Arrondissement', 'আরোদিসমঁ'], canton: ['Canton', 'ক্যান্টন'], commune: ['Commune', 'কমিউন'], tehsil: ['Tehsil', 'তহসিল'],
+  lga: ['Local government area', 'স্থানীয় সরকার এলাকা'], cdiv: ['Census division', 'আদমশুমারি বিভাগ'], csub: ['Census subdivision', 'আদমশুমারি উপবিভাগ'], comune: ['Comune', 'কোমুনে'], ds: ['Divisional secretariat', 'ডিভিশনাল সচিবালয়'], gn: ['Grama Niladhari division', 'গ্রাম নিলাধারী বিভাগ'],
+  fed: ['Federal subject', 'ফেডারেল অঞ্চল'], pro2: ['Prefecture-level city', 'প্রিফেকচার-স্তরের শহর'], cty: ['County-level unit', 'কাউন্টি-স্তরের এলাকা'] };
+const LVN = { USA: ['state', 'county'], BRA: ['state', 'muni'], JPN: ['pref', 'muni'], FRA: ['region', 'dept', 'arr', 'canton', 'commune'], CAN: ['prov', 'cdiv', 'csub'], AUS: ['state', 'lga'], CHN: ['prov', 'pro2', 'cty'],
+  RUS: ['fed', 'dist'], ITA: ['region', 'prov', 'comune'], MEX: ['state', 'muni'], IDN: ['prov', 'muni'], NPL: ['prov', 'dist', 'muni'], LKA: ['prov', 'dist', 'ds', 'gn'], PAK: ['prov', 'dist', 'tehsil'] };
+const lvName = (f) => { if (!isBD(f) && f.lv > 0 && LVN[f.iso] && TM[LVN[f.iso][f.lv - 1]]) { const g = W.map && W.map[f.iso] && W.map[f.iso].g; if (!g || g.every((n, i) => n === i + 1)) return TM[LVN[f.iso][f.lv - 1]][isBn() ? 1 : 0]; } return lvNameBase(f); };
+const lvNameBase = (f) => (isBD(f) ? (isBn() ? BD_LV : BD_LV_EN)[f.lv] : (isBn() ? GN_LV : GN_LV_EN)[f.lv]);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const qRatio = () => Math.min(window.devicePixelRatio || 1, QR[S.quality] || 1.5);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -148,16 +155,37 @@ function gbLevel(iso, lvl) {
 
 const kidsOf = (f) => (f.lv === 0 ? (isBD(f) ? D[1] : (D.gb[f.iso] || [])) : (D.by[P(f).id] || []));
 const parentOf = (f) => (f.lv === 1 ? D.iso[f.iso] : D.byId[P(f).p]);
+
+/* Boundaries for every country ship inside the app (data/w, built from geoBoundaries): levels are loaded lazily, one small file at a time */
+const W = { idx: null, files: {}, built: {} };
+const wIndex = () => (W.idx || (W.idx = fetch('data/w/index.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({})).then((j) => { W.map = j; return j; })));
+const wFile = (name) => (W.files[name] || (W.files[name] = fetch(`data/w/${name}.json`).then((r) => (r.ok ? r.json() : { l: [] })).then((j) => j.l || []).catch(() => [])));
+function wFeat(iso, lv, it, k, j, parentId) {
+  const id = lv <= 2 ? `${iso}-${lv}-${j}` : `${iso}-${lv}-${k}-${j}`;
+  const f = { type: 'Feature', geometry: it.g, properties: { id, n: it.n, b: '', area: it.a, c: it.c, p: parentId, col: (it.k || 0) % PALETTE.length }, lv, iso, _c: it.c, _bb: it.bb, _k: k, _j: j, _pc: true };
+  D.byId[id] = f; if (parentId) (D.by[parentId] = D.by[parentId] || []).push(f); return f;
+}
+function wLoad(key, fn) { return W.built[key] || (W.built[key] = fn()); }
+async function wLoadKids(f, info) {
+  const iso = f.iso, lv = f.lv; if (lv >= info.c.length) return;
+  if (lv === 0) await wLoad(iso + '|1', async () => { const it = await wFile(`${iso}_1`); D.gb[iso] = it.map((x, j) => wFeat(iso, 1, x, j, j, '')); });
+  else if (lv === 1) await wLoad(iso + '|2', async () => { const it = await wFile(`${iso}_2`); it.forEach((x, j) => wFeat(iso, 2, x, x.p, j, x.p >= 0 ? `${iso}-1-${x.p}` : '')); });
+  else if (lv === 2) await wLoad(`${iso}|3|${f._k}`, async () => { const it = await wFile(`${iso}_3_${f._k}`); it.forEach((x, j) => wFeat(iso, 3, x, f._k, j, x.p >= 0 ? `${iso}-2-${x.p}` : '')); });
+  else await wLoad(`${iso}|${lv + 1}|${f._k}`, async () => { const it = await wFile(`${iso}_${lv + 1}_${f._k}`); it.forEach((x, j) => wFeat(iso, lv + 1, x, f._k, j, x.p >= 0 ? `${iso}-${lv}-${f._k}-${x.p}` : '')); });
+}
 async function ensureKids(f) {
-  if (isBD(f)) { await Promise.all([1, 2, 3, 4].map(loadLevel)); return; }
-  if (f.lv >= 4) return;
-  await gbLevel(f.iso, f.lv + 1);
+  if (isBD(f)) { await Promise.all([1, 2, 3, 4].map(loadLevel)); f._kd = true; return; }
+  const info = (await wIndex())[f.iso];
+  if (info) { await wLoadKids(f, info); f._kd = true; return; }
+  if (f.lv < 4) await gbLevel(f.iso, f.lv + 1); // not bundled: try the network
+  f._kd = true;
 }
 const chain = (f) => { const a = []; for (let x = f; x; x = x.lv === 0 ? null : parentOf(x)) a.unshift(x); return a; };
 
 /* ------------------------------------------------------------ colouring */
 function vkeys(f) { const k = []; for (const p of polysOf(f.geometry)) for (const c of p[0]) k.push(c[0].toFixed(4) + ',' + c[1].toFixed(4)); return k; }
 function colourChildren(list) {
+  if (list.length && list.every((f) => f._pc)) return; // colours were computed when the data was built
   const owners = new Map();
   list.forEach((f, i) => { for (const k of vkeys(f)) { const a = owners.get(k); if (a) { if (a[a.length - 1] !== i) a.push(i); } else owners.set(k, [i]); } });
   const nb = list.map(() => new Set());
@@ -241,10 +269,15 @@ function styleBuildings() {
       paint: { 'fill-extrusion-color': wall, 'fill-extrusion-height': wallH, 'fill-extrusion-base': BB, 'fill-extrusion-opacity': 0.96, 'fill-extrusion-vertical-gradient': true } }, before);
     map.addLayer({ id: 'app-bld-roofs', type: 'fill-extrusion', source: vecSrc, 'source-layer': 'building', minzoom: 13.4, filter: flt,
       paint: { 'fill-extrusion-color': roof, 'fill-extrusion-height': hgt, 'fill-extrusion-base': wallH, 'fill-extrusion-opacity': 0.96, 'fill-extrusion-vertical-gradient': false } }, before);
+    // satellite view: the photo already shows the real roofs, so buildings are only outlined (+ faint ghost volumes when tilted) instead of solid white blocks
+    map.addLayer({ id: 'app-bld-outline', type: 'line', source: vecSrc, 'source-layer': 'building', minzoom: 14.8, filter: flt, layout: { visibility: 'none', 'line-join': 'round' },
+      paint: { 'line-color': '#fff7e0', 'line-opacity': ['interpolate', ['linear'], ['zoom'], 14.8, 0.18, 16.5, 0.6, 18.5, 0.85], 'line-width': ['interpolate', ['linear'], ['zoom'], 15, 0.35, 17, 0.9, 19, 1.7], 'line-blur': 0.35 } }, before);
+    map.addLayer({ id: 'app-bld-sat', type: 'fill-extrusion', source: vecSrc, 'source-layer': 'building', minzoom: 15.2, filter: flt, layout: { visibility: 'none' },
+      paint: { 'fill-extrusion-color': ['case', ['>=', BH, 40], '#6f7c8c', '#5f5a55'], 'fill-extrusion-height': hgt, 'fill-extrusion-base': BB, 'fill-extrusion-opacity': 0.32, 'fill-extrusion-vertical-gradient': true } }, before);
   }
   try { map.setLight({ anchor: 'map', color: '#ffffff', intensity: 0.5, position: [1.5, 145, 52] }); } catch (e) { /* ignore */ }
 }
-const extrusionIds = () => ['app-bld-walls', 'app-bld-walls-c', 'app-bld-facade', 'app-bld-roofs'].filter((id) => map.getLayer(id));
+const extrusionIds = () => ['app-bld-walls', 'app-bld-walls-c', 'app-bld-facade', 'app-bld-roofs', 'app-bld-sat'].filter((id) => map.getLayer(id));
 /* facade textures: a tiny canvas per wall tint (windows, floor lines) so buildings read as real structures, not plain slabs */
 const FAC = [['#efe6d8', '#5b7186'], ['#e3d3bf', '#4e6277'], ['#e9d9d0', '#587084'], ['#d5dce4', '#435a70'], ['#ece5c8', '#587089'], ['#dccdc6', '#4a6075']];
 function facadeData(wall, glass, kind) {
@@ -311,7 +344,9 @@ function themeLabels() {
 function applyVisibility() {
   if (!ready) return; const q = S.quality, b3 = $('#swB3d').checked, hs = $('#swHill').checked;
   const vis = (id, v) => { if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', v ? 'visible' : 'none'); };
-  vis('app-bld-walls', b3); vis('app-bld-walls-c', b3); vis('app-bld-facade', b3 && q !== 'smooth'); vis('app-bld-roofs', b3 && q !== 'smooth'); vis('app-hillshade', hs && q !== 'smooth');
+  const sat = S.base === 'sat';
+  vis('app-bld-walls', b3 && !sat); vis('app-bld-walls-c', b3 && !sat); vis('app-bld-facade', b3 && !sat && q !== 'smooth'); vis('app-bld-roofs', b3 && !sat && q !== 'smooth'); vis('app-hillshade', hs && q !== 'smooth');
+  vis('app-bld-outline', b3 && sat); vis('app-bld-sat', b3 && sat && map.getPitch() > 12 && q !== 'smooth');
 }
 function setQuality(q, user) {
   S.quality = q; if (user) { S.qUser = true; store.set('wm_q', q); }
@@ -375,7 +410,6 @@ function setBase(kind) {
   basemapFills.forEach((id) => { try { map.setLayoutProperty(id, 'visibility', sat ? 'none' : 'visible'); } catch (e) { /* ignore */ } });
   S.terrain = kind === 'terrain';
   try { map.setPaintProperty('app-hillshade', 'hillshade-exaggeration', S.terrain ? 0.75 : 0.3); } catch (e) { /* ignore */ }
-  extrusionIds().forEach((id) => map.setPaintProperty(id, 'fill-extrusion-opacity', sat ? 0.72 : 0.96));
   themeLabels(); applyVisibility(); syncTerrain();
   document.querySelectorAll('#layers .types button').forEach((b2) => b2.classList.toggle('on', b2.dataset.base === kind));
 }
@@ -390,6 +424,7 @@ function syncTerrain() {
 /* ------------------------------------------------------------ map events */
 let tilted = false;
 function bindMapEvents() {
+  let satGhost = null; map.on('pitch', () => { if (S.base !== 'sat') return; const on = map.getPitch() > 12; if (on !== satGhost) { satGhost = on; applyVisibility(); } });
   const stopSpin = () => { S.spin = false; };
   ['mousedown', 'touchstart', 'wheel'].forEach((ev) => map.on(ev, stopSpin));
   map.on('click', (e) => onMapClick(e));
@@ -397,7 +432,7 @@ function bindMapEvents() {
   map.on('moveend', () => {
     syncTerrain();
     const z = map.getZoom();
-    if (z >= 14.5 && !tilted && map.getPitch() < 20 && !N.on) { tilted = true; map.easeTo({ pitch: 55, duration: 1200 }); }
+    if (z >= 14.5 && !tilted && map.getPitch() < 20 && !N.on && S.base !== 'sat') { tilted = true; map.easeTo({ pitch: 55, duration: 1200 }); }
     if (z < 12) tilted = false;
     updateOffInfo();
   });
@@ -476,6 +511,7 @@ function renderCrumbs() {
 function closeModals() { document.querySelectorAll('.modal').forEach((m) => m.classList.add('hide')); $('#scrim').classList.add('hide'); }
 function openModal(id) { closeModals(); $(id).classList.remove('hide'); $('#scrim').classList.remove('hide'); }
 window.__back = () => {
+  if (window.Planets && Planets.isOpen()) { if (typeof pvFlatClose === 'function' && pvFlatClose()) return true; Planets.close(); return true; }
   if (!$('#lightbox').classList.contains('hide')) { $('#lightbox').classList.add('hide'); return true; }
   if (N.on) { exitNav(); return true; }
   if (!$('#scrim').classList.contains('hide')) { closeModals(); return true; }
@@ -574,7 +610,7 @@ function unitBody(f) {
     p.web ? row(T('সরকারি ওয়েবসাইট', 'Website'), `<a href="https://${esc(p.web)}" target="_blank" rel="noopener">${esc(p.web)}</a>`) : '']);
   if (par && f.lv >= 2) { const sib = kidsOf(par), mine = new Set(vkeys(f)); const nb = sib.filter((s) => s !== f && vkeys(s).some((k2) => mine.has(k2))); if (nb.length) h += `<h3>${T('সংলগ্ন এলাকা', 'Neighbouring areas')}</h3>${kidBtns(nb)}`; }
   if (k.length) h += `<h3>${T('অন্তর্গত এলাকা', 'Sub-areas')} (${bnNum(k.length)})</h3>${kidBtns(k)}`;
-  else if (!bd && f.lv < 4) h += `<div class="note">${T('এর নিচের স্তরের ডেটা পাওয়া যায়নি।', 'No deeper level data available.')}</div>`;
+  else if (!bd && f._kd) h += `<div class="note">${T('ওপেন সীমানা-ডেটাসেটে এই দেশের জন্য এর নিচের স্তর নেই — আরও ভেতরে যেতে ম্যাপ জুম করুন (রাস্তা, ভবন, জায়গার নাম দেখা যাবে)।', 'Open boundary data for this country stops here — zoom the map in for streets, buildings and place names.')}</div>`;
   return h;
 }
 
@@ -583,7 +619,7 @@ const wikiCache = {};
 const fetchJ = async (url, ms = 12000) => { const ac = new AbortController(); const t = setTimeout(() => ac.abort(), ms); try { const r = await fetch(url, { signal: ac.signal }); if (!r.ok) throw new Error(r.status); return await r.json(); } finally { clearTimeout(t); } };
 const wapi = (host, params) => fetchJ(`https://${host}/w/api.php?` + new URLSearchParams({ format: 'json', origin: '*', action: 'query', ...params }));
 async function wikiQuery(host, params) {
-  const j = await wapi(host, { redirects: '1', prop: 'extracts|pageimages|info|coordinates', exintro: '1', explaintext: '1', inprop: 'url', piprop: 'thumbnail', pithumbsize: '480', exlimit: 'max', colimit: 'max', ...params });
+  const j = await wapi(host, { redirects: '1', prop: 'extracts|pageimages|info|coordinates|pageprops', ppprop: 'wikibase_item', exintro: '1', explaintext: '1', inprop: 'url', piprop: 'thumbnail', pithumbsize: '480', exlimit: 'max', colimit: 'max', ...params });
   return Object.values((j.query && j.query.pages) || {}).filter((pg) => !pg.missing && pg.extract);
 }
 async function findWiki(spec) {
@@ -698,19 +734,58 @@ function wikiSpec(f) {
 }
 const loadWiki = (f) => loadWikiSpec(wikiSpec(f), f);
 const wikiParas = (t) => esc(t).replace(/\n{2,}/g, '<br><br>').replace(/\n/g, ' ');
+/* Wikidata key facts (population, area, elevation, capital, website …) for any place that has a Wikipedia article */
+const WD_UNIT = { Q712226: 'km²', Q11573: 'm', Q828224: 'km', Q35852: 'ha', Q25343: 'm²', Q174728: 'cm' };
+async function wdFacts(qid) {
+  const key = 'wd|' + qid; if (wikiCache[key] !== undefined) return wikiCache[key];
+  let out = null;
+  try {
+    const j = await fetchJ(`https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&origin=*&props=claims&ids=${encodeURIComponent(qid)}`);
+    const c = ((j.entities || {})[qid] || {}).claims || {};
+    const tm = (x) => ((((x.qualifiers || {}).P585 || [])[0] || {}).datavalue || {}).value?.time || '';
+    const best = (p) => { const a = (c[p] || []).filter((x) => x.mainsnak && x.mainsnak.datavalue && x.rank !== 'deprecated'); if (!a.length) return null; const pref = a.filter((x) => x.rank === 'preferred'); const pool = pref.length ? pref : a; return pool.slice().sort((x, y) => tm(y).localeCompare(tm(x)))[0]; };
+    const all = (p) => (c[p] || []).filter((x) => x.mainsnak && x.mainsnak.datavalue && x.rank !== 'deprecated').map((x) => x.mainsnak.datavalue.value);
+    const qty = (p) => { const x = best(p); if (!x) return null; const v = x.mainsnak.datavalue.value; const u = WD_UNIT[String(v.unit || '').split('/').pop()] || ''; return { n: parseFloat(v.amount), u, yr: tm(x) ? parseInt(tm(x).slice(1, 5), 10) : null }; };
+    const ent = (p, max = 3) => all(p).filter((v) => v && v.id).slice(0, max).map((v) => v.id);
+    const str = (p) => { const x = best(p); return x ? x.mainsnak.datavalue.value : null; };
+    const yearOf = (p) => { const x = best(p); const t = x && x.mainsnak.datavalue.value.time; return t ? parseInt(t.slice(1, 5), 10) * (t[0] === '-' ? -1 : 1) : null; };
+    const f = { pop: qty('P1082'), area: qty('P2046'), ele: qty('P2044'), inc: yearOf('P571'), web: str('P856'), iso: str('P300'), post: str('P281'), tel: str('P473'),
+      capital: ent('P36', 2), tz: ent('P421', 2), type: ent('P31', 2), lang: ent('P37', 4), cur: ent('P38', 2) };
+    const ids = [...new Set([...f.capital, ...f.tz, ...f.type, ...f.lang, ...f.cur])].slice(0, 40);
+    const lab = {};
+    if (ids.length) { const j2 = await fetchJ(`https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&origin=*&props=labels&languages=en|bn&ids=${ids.join('|')}`); for (const id of ids) { const l = ((j2.entities || {})[id] || {}).labels || {}; lab[id] = { en: l.en && l.en.value, bn: l.bn && l.bn.value }; } }
+    out = { f, lab };
+  } catch (e) { out = null; }
+  return (wikiCache[key] = out);
+}
+async function wdFill(qid, elId = 'wdf') {
+  const el = $('#' + elId); if (!el || !qid) return; const d = await wdFacts(qid); const el2 = $('#' + elId); if (!d || !el2) return;
+  const { f, lab } = d; const L = (ids) => ids.map((i) => (lab[i] && (isBn() ? (lab[i].bn || lab[i].en) : lab[i].en)) || '').filter(Boolean).join(', ');
+  const q = (x, dg = 0) => (x && isFinite(x.n) ? `${dec(x.n, dg)}${x.u ? ' ' + x.u : ''}${x.yr ? ` (${bnNum(x.yr)})` : ''}` : '');
+  const web = f.web && /^https?:\/\//i.test(f.web) ? `<a href="${esc(f.web)}" target="_blank" rel="noopener">${esc(f.web.replace(/^https?:\/\//i, '').replace(/\/$/, ''))}</a>` : '';
+  const r = rows([
+    row(T('ধরন', 'Type'), esc(L(f.type))), row(T('রাজধানী / প্রশাসনিক কেন্দ্র', 'Capital / seat'), esc(L(f.capital))),
+    row(T('জনসংখ্যা', 'Population'), esc(q(f.pop))), row(T('আয়তন', 'Area'), esc(q(f.area, f.area && f.area.n < 100 ? 1 : 0))),
+    row(T('সমুদ্রপৃষ্ঠ থেকে উচ্চতা', 'Elevation'), esc(q(f.ele))), row(T('প্রতিষ্ঠা', 'Founded'), f.inc ? bnNum(f.inc) : ''),
+    row(T('সরকারি ভাষা', 'Official languages'), esc(L(f.lang))), row(T('মুদ্রা', 'Currency'), esc(L(f.cur))), row(T('সময় অঞ্চল', 'Time zone'), esc(L(f.tz))),
+    row(T('ফোন কোড', 'Calling code'), esc(f.tel || '')), row(T('পোস্টাল কোড', 'Postal code'), esc(f.post || '')), row(T('আইএসও কোড', 'ISO code'), esc(f.iso || '')), row(T('ওয়েবসাইট', 'Website'), web)]);
+  el2.innerHTML = r ? `<h3>${T('মূল তথ্য (উইকিডেটা)', 'Key facts (Wikidata)')}</h3>${r}` : '';
+}
 async function loadWikiSpec(spec, f) {
   const el = $('#wiki'); if (!el) return null; const cur = S.sel; const res = await findWiki(spec);
   if (f && S.sel !== cur) return null; const el2 = $('#wiki'); if (!el2) return null;
   if (!res || res.error || !res.page) { el2.innerHTML = `<span class="note">${res && res.error ? T('ইন্টারনেট সংযোগ নেই বা তথ্য আনা যায়নি।', 'Could not load (offline?).') : T('এই স্থানের জন্য উইকিপিডিয়ায় আলাদা নিবন্ধ পাওয়া যায়নি।', 'No Wikipedia article found.')}</span>`; return res; }
   const pg = res.page; let txt = pg.extract.trim(); if (txt.length > 2600) txt = txt.slice(0, txt.lastIndexOf(' ', 2600)) + '…';
-  el2.innerHTML = `${pg.thumbnail ? `<img src="${esc(pg.thumbnail.source)}" alt="">` : ''}${wikiParas(txt)}<div class="src">${T('সূত্র', 'Source')}: <a href="${esc(pg.fullurl)}" target="_blank" rel="noopener">${esc(pg.title)} — Wikipedia</a> (CC BY-SA)</div><button class="morebtn" id="wikiMore">${T('আরও পড়ুন ▾', 'Read more ▾')}</button>`;
+  el2.innerHTML = `${pg.thumbnail ? `<img src="${esc(pg.thumbnail.source)}" alt="">` : ''}${wikiParas(txt)}<div id="wdf"></div><div class="src">${T('সূত্র', 'Source')}: <a href="${esc(pg.fullurl)}" target="_blank" rel="noopener">${esc(pg.title)} — Wikipedia</a> (CC BY-SA)</div><button class="morebtn" id="wikiMore">${T('আরও পড়ুন ▾', 'Read more ▾')}</button>`;
+  const qid = pg.pageprops && pg.pageprops.wikibase_item; if (qid) wdFill(qid);
   const mb = $('#wikiMore'); if (mb) mb.onclick = async () => {
     mb.textContent = T('লোড হচ্ছে…', 'Loading…');
     try {
       const j = await wapi(res.host, { titles: pg.title, prop: 'extracts', explaintext: '1', exsectionformat: 'wiki', redirects: '1' });
       let full = (Object.values((j.query && j.query.pages) || {})[0] || {}).extract || ''; const lines = full.split('\n'); const out = []; let n = 0;
       for (const ln of lines) { const h = ln.match(/^=+\s*(.+?)\s*=+$/); if (h) { if (/^(references|external links|see also|notes|further reading|bibliography|sources|citations|footnotes|সূত্র|তথ্যসূত্র|বহিঃসংযোগ|আরও দেখুন|টীকা|পাদটীকা)$/i.test(h[1])) break; out.push(`<h4>${esc(h[1])}</h4>`); } else if (ln.trim()) { out.push(`<p>${esc(ln)}</p>`); n += ln.length; } if (n > 14000) break; }
-      const cur2 = $('#wiki'); if (cur2) cur2.innerHTML = `${out.join('')}<div class="src">${T('সূত্র', 'Source')}: <a href="${esc(pg.fullurl)}" target="_blank" rel="noopener">${esc(pg.title)} — Wikipedia</a> (CC BY-SA)</div>`;
+      const cur2 = $('#wiki'); if (cur2) cur2.innerHTML = `${out.join('')}<div id="wdf"></div><div class="src">${T('সূত্র', 'Source')}: <a href="${esc(pg.fullurl)}" target="_blank" rel="noopener">${esc(pg.title)} — Wikipedia</a> (CC BY-SA)</div>`;
+      if (qid) wdFill(qid);
     } catch (e) { mb.textContent = T('আনা যায়নি — আবার চেষ্টা করুন', 'Failed — tap to retry'); }
   };
   return res;
@@ -1177,6 +1252,8 @@ function applyLangUI() {
   document.querySelectorAll('[data-ph-bn]').forEach((el) => { el.placeholder = isBn() ? el.dataset.phBn : el.dataset.phEn; });
   renderChips(); renderCrumbs(); renderSheet(); if (R.routes.length) renderRoutes();
   if (window.Solar && Solar.isOn()) Solar.setLang(S.lang);
+  if (window.Planets) Planets.setLang(S.lang);
+  { const sl = $('#solarLang'); if (sl) sl.textContent = isBn() ? 'English' : 'বাংলা'; }
   if (ready) applyLabelLanguage();
 }
 function toggleLang() { S.lang = isBn() ? 'en' : 'bn'; store.set('wm_lang', S.lang); applyLangUI(); }
@@ -1229,7 +1306,12 @@ function ensureMap() {
   return mapPromise;
 }
 const waitIdle = (ms) => new Promise((res) => { let d = false; const f = () => { if (!d) { d = true; res(); } }; map.once('idle', f); setTimeout(f, ms); });
-const solarOpts = () => ({ root: $('#solar'), labels: $('#solarLabels'), info: $('#solarInfo'), lang: S.lang, earthUrl: 'img/earth.jpg', specUrl: 'img/earth_spec.jpg', onEarth: () => enterMap(true) });
+const goEarth = () => { if (window.Planets && Planets.isOpen()) Planets.close(); enterMap(true); };
+const solarOpts = () => ({ root: $('#solar'), labels: $('#solarLabels'), info: $('#solarInfo'), chips: $('#solarChips'), lang: S.lang, earthUrl: 'img/earth.jpg', specUrl: 'img/earth_spec.jpg', onEarth: goEarth, onPlanet: (id) => { if (window.Planets) Planets.open(id); } });
+function mountPlanets() {
+  if (!window.Planets) return;
+  Planets.mount({ root: $('#pv'), chips: $('#solarChips'), lang: S.lang, onEarth: goEarth, onOpen: (id) => { if (!window.Solar || !Solar.view(id)) Planets.close(); }, onClose: () => { if (window.Solar) Solar.unview(); } });
+}
 async function enterMap(dive) {
   if (entering) return; entering = true; const msg = $('#solarMsg'); msg.textContent = ''; msg.style.pointerEvents = 'none'; msg.onclick = null;
   const solarOn = !!(window.Solar && Solar.isOn());
@@ -1257,9 +1339,10 @@ async function showSolar() {
   const t0 = performance.now(); $('#loadMsg').textContent = T('লোড হচ্ছে…', 'Loading…');
   renderChips(); applyLangUI();
   fetch(STYLE_URL).catch(() => { /* warm the cache */ }); fetch('https://tiles.openfreemap.org/planet').catch(() => { /* warm the cache */ });
-  let ok = true;
+  let ok = true; mountPlanets();
   try { await Solar.start(solarOpts()); } catch (e) { console.error(e); ok = false; }
   $('#solarSkip').onclick = () => enterMap(false);
+  $('#solarLang').onclick = toggleLang;
   await sleep(Math.max(0, 1900 - (performance.now() - t0)));
   $('#loading').classList.add('hide2'); setTimeout(() => $('#loading').classList.add('hide'), 1000);
   if (!ok) { $('#solar').classList.add('hide'); await enterMap(false); }

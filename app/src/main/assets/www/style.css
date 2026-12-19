@@ -120,9 +120,10 @@ h3 { font-size:14px; color:var(--blue); margin:18px 0 6px; }
 #solar.fade { opacity:0; pointer-events:none; }
 #solar canvas { position:absolute; inset:0; width:100%; height:100%; display:block; touch-action:none; }
 #solarUI { position:absolute; inset:0; pointer-events:none; overflow:hidden; }
-#solarTitle,#solarSkip,#solarCredit { transition:opacity .6s; }
+#solarTitle,#solarSkip,#solarCredit,#solarLang { transition:opacity .6s; }
+#solar.diving #solarLang,#solar.viewing #solarLang { opacity:0; pointer-events:none; }
 #solar.diving #solarTitle,#solar.diving #solarSkip,#solar.diving #solarCredit,#solar.diving #solarInfo { opacity:0; }
-#solarTitle { position:absolute; top:calc(env(safe-area-inset-top) + 34px); left:0; right:0; text-align:center; }
+#solarTitle { position:absolute; top:calc(env(safe-area-inset-top) + 46px); left:0; right:0; text-align:center; }
 #solarTitle .sT1 { font-size:27px; font-weight:800; letter-spacing:8px; background:linear-gradient(90deg,#7cc4ff,#fff 50%,#7cc4ff); -webkit-background-clip:text; background-clip:text; color:transparent; text-indent:8px; }
 #solarTitle .sT2 { margin-top:8px; font-size:14px; color:#b9d6f2; animation:blink 2.2s ease-in-out infinite; }
 @keyframes blink { 50% { opacity:.45; } }
@@ -153,3 +154,62 @@ h3 { font-size:14px; color:var(--blue); margin:18px 0 6px; }
 .morebtn { background:none; border:0; color:var(--blue); font-size:14px; padding:6px 0; }
 .sum { display:flex; gap:6px; flex-wrap:wrap; margin:6px 0 4px; } .sum span { background:var(--chip); border-radius:10px; padding:5px 9px; font-size:12.5px; } .sum b { font-weight:700; }
 #dir .modes button.on { outline:2px solid var(--blue); }
+
+/* solar system v5: chips, planet viewer, detail panel */
+#solar.viewing #solarTitle,#solar.viewing #solarSkip,#solar.viewing #solarCredit { opacity:0; pointer-events:none; }
+.pl.moon { font-size:10px; opacity:.75; }
+#solarChips { position:absolute; left:0; right:0; bottom:calc(env(safe-area-inset-bottom) + 50px); display:flex; gap:8px; overflow-x:auto; padding:6px 14px; pointer-events:auto; scrollbar-width:none; transition:opacity .35s; }
+#solarChips::-webkit-scrollbar { display:none; }
+#solarChips.hide { opacity:0; pointer-events:none; }
+#solar.diving #solarChips { opacity:0; pointer-events:none; }
+#solarChips button { flex:0 0 auto; display:flex; align-items:center; gap:7px; padding:8px 13px; border-radius:18px; border:1px solid rgba(255,255,255,.22); background:rgba(14,26,50,.78); color:#e8f1ff; font-size:13.5px; backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); }
+#solarChips button i { width:11px; height:11px; border-radius:50%; background:var(--c,#8ab4f8); box-shadow:0 0 7px var(--c,#8ab4f8); }
+#solarChips button:active { background:rgba(60,110,200,.5); }
+#pv { position:absolute; inset:0; pointer-events:none; display:none; }
+#pv.on { display:block; }
+.pv-top { position:absolute; top:calc(env(safe-area-inset-top) + 10px); left:10px; right:10px; display:flex; align-items:center; gap:10px; pointer-events:none; }
+.pv-top > * { pointer-events:auto; }
+.pv-back,.pv-mapbtn { width:42px; height:42px; border-radius:50%; border:1px solid rgba(255,255,255,.25); background:rgba(14,26,50,.8); color:#fff; font-size:26px; line-height:1; padding:0 0 3px; backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px); flex:0 0 auto; }
+.pv-mapbtn { font-size:19px; padding:0; margin-left:auto; width:auto; border-radius:21px; padding:0 14px; font-size:13.5px; display:flex; align-items:center; gap:6px; }
+.pv-title { display:flex; flex-direction:column; text-shadow:0 1px 6px #000; pointer-events:none !important; min-width:0; }
+.pv-title b { font-size:22px; color:#fff; font-weight:700; } .pv-title small { font-size:12px; color:#b4c9e4; }
+.pv-sheet { position:absolute; left:0; right:0; bottom:0; height:50%; display:flex; flex-direction:column; background:rgba(9,17,34,.95); border-top:1px solid rgba(140,190,255,.28); border-radius:20px 20px 0 0; pointer-events:auto; transition:height .3s ease; color:#dbe7f5; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); }
+.pv-sheet.full { height:90%; }
+.pv-grab { flex:0 0 auto; height:26px; position:relative; cursor:pointer; } .pv-grab::after { content:''; position:absolute; left:50%; top:10px; width:44px; height:5px; margin-left:-22px; border-radius:3px; background:rgba(255,255,255,.3); }
+.pv-body { flex:1; overflow-y:auto; padding:0 16px calc(env(safe-area-inset-bottom) + 30px); font-size:14px; line-height:1.55; -webkit-overflow-scrolling:touch; overscroll-behavior:contain; }
+.pv-body h3 { margin:20px 0 8px; font-size:15px; color:#fff; display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.pv-body p { margin:0 0 8px; } .pv-body ul { margin:0; padding-left:18px; } .pv-body li { margin-bottom:5px; }
+.pv-intro { font-size:14.5px; color:#e9f1fb; }
+.pv-view { margin:10px 0 4px; padding:9px 12px; border-radius:10px; background:rgba(90,160,255,.12); border-left:3px solid #5aa8ff; font-size:13px; color:#c9dcf3; }
+.pv-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:12px 0 4px; }
+.st { background:rgba(255,255,255,.06); border-radius:12px; padding:8px 11px; min-width:0; } .st span { display:block; font-size:11px; color:#8fa8c4; } .st b { display:block; font-size:13.5px; color:#fff; font-weight:600; overflow-wrap:anywhere; }
+.pv-cmp { background:rgba(255,255,255,.1); color:#fff; border:1px solid rgba(255,255,255,.25); border-radius:10px; padding:6px 8px; font-size:13.5px; max-width:48%; }
+.pv-cmp option { color:#000; }
+.cmp { margin:0 0 12px; } .ck { display:flex; justify-content:space-between; font-size:12.5px; color:#b4c9e4; margin-bottom:3px; } .ck span { color:#7cc4ff; font-weight:700; }
+.bar { position:relative; height:23px; background:rgba(255,255,255,.07); border-radius:6px; overflow:hidden; margin:3px 0; }
+.bar i { position:absolute; left:0; top:0; bottom:0; border-radius:6px; opacity:.82; }
+.bar em { position:relative; font-style:normal; font-size:11.5px; line-height:23px; padding-left:8px; color:#fff; text-shadow:0 1px 2px rgba(0,0,0,.85); white-space:nowrap; }
+.bar.thin { height:19px; } .bar.thin em { line-height:19px; }
+.calc { display:flex; gap:10px; } .calc label { flex:1; font-size:12px; color:#9db4d0; display:flex; flex-direction:column; gap:4px; }
+.calc input { background:rgba(255,255,255,.08); border:1px solid rgba(255,255,255,.22); border-radius:10px; color:#fff; padding:9px 10px; font-size:15px; width:100%; box-sizing:border-box; }
+.calc-out { margin-top:10px; padding:10px 12px; border-radius:12px; background:rgba(120,200,255,.1); font-size:14px; line-height:1.7; } .calc-out b { color:#7cc4ff; }
+.pv-table .row { display:flex; gap:10px; padding:7px 0; border-bottom:1px solid rgba(255,255,255,.08); } .pv-table .k { flex:0 0 38%; color:#8fa8c4; font-size:13px; } .pv-table .v { flex:1; color:#fff; font-size:13.5px; overflow-wrap:anywhere; }
+.pv-credit { margin-top:18px !important; font-size:11px; color:#6f87a5; }
+#pvFlat { position:absolute; inset:0; background:#02060d; pointer-events:auto; touch-action:none; overflow:hidden; display:none; }
+#pvFlat.on { display:block; }
+#pvFlat .fl-img { position:absolute; left:0; top:0; transform-origin:0 0; user-select:none; -webkit-user-drag:none; will-change:transform; image-rendering:auto; }
+#pvFlat .fl-pin { position:absolute; width:22px; height:22px; margin:-11px 0 0 -11px; border:2px solid #ffeb3b; border-radius:50%; box-shadow:0 0 8px #000; pointer-events:none; display:none; }
+#pvFlat .fl-info { position:absolute; left:12px; right:12px; bottom:calc(env(safe-area-inset-bottom) + 14px); background:rgba(9,17,34,.9); border:1px solid rgba(140,190,255,.3); border-radius:14px; padding:10px 14px; color:#fff; font-size:13.5px; line-height:1.5; pointer-events:none; }
+#pvFlat .fl-x { position:absolute; top:calc(env(safe-area-inset-top) + 10px); right:10px; }
+#pvFlat .fl-t { position:absolute; top:calc(env(safe-area-inset-top) + 18px); left:14px; color:#cfe3ff; font-size:15px; font-weight:700; text-shadow:0 1px 4px #000; }
+@media (orientation:landscape) and (min-aspect-ratio:21/20) {
+  .pv-sheet { left:auto; top:0; width:44vw; height:auto; border-radius:20px 0 0 20px; border-top:0; border-left:1px solid rgba(140,190,255,.28); }
+  .pv-sheet.full { height:auto; width:60vw; }
+  #solarChips { right:46vw; }
+}
+
+#solarLang { position:absolute; top:calc(env(safe-area-inset-top) + 12px); left:12px; pointer-events:auto; background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.28); color:#fff; border-radius:16px; padding:6px 13px; font-size:13px; }
+@media (orientation:landscape) and (max-height:520px) {
+  #solarTitle { top:calc(env(safe-area-inset-top) + 8px); left:110px; right:110px; } #solarTitle .sT1 { font-size:19px; letter-spacing:6px; } #solarTitle .sT2 { display:none; }
+  #solarChips { bottom:calc(env(safe-area-inset-bottom) + 30px); } #solarCredit { bottom:calc(env(safe-area-inset-bottom) + 8px); }
+}

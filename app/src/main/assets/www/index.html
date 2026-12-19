@@ -91,10 +91,13 @@
 
 <div id="solar" class="hide">
   <div id="solarUI">
-    <div id="solarTitle"><div class="sT1">WORLD MAP</div><div class="sT2" id="solarHint" data-bn="পৃথিবীতে ট্যাপ করে শুরু করুন" data-en="Tap the Earth to begin">Tap the Earth to begin</div></div>
+    <div id="solarTitle"><div class="sT1">WORLD MAP</div><div class="sT2" id="solarHint" data-bn="পৃথিবীতে ট্যাপ করে ম্যাপ খুলুন · যেকোনো গ্রহে ট্যাপ করে ঘুরে দেখুন" data-en="Tap Earth to open the map · tap any planet to explore">Tap Earth to open the map · tap any planet to explore</div></div>
+    <button id="solarLang">বাংলা</button>
     <button id="solarSkip" data-bn="এড়িয়ে যান ›" data-en="Skip ›">Skip ›</button>
     <div id="solarLabels"></div>
     <div id="solarInfo"></div>
+    <div id="solarChips"></div>
+    <div id="pv"></div>
     <div id="solarMsg"></div>
     <div id="solarCredit">Design by MUZTAHID ZAMAN PROTIK</div>
   </div>
@@ -118,6 +121,7 @@
 
 <script src="maplibre-gl.js"></script>
 <script src="three.min.js"></script>
+<script src="planets.js"></script>
 <script src="solar.js"></script>
 <script src="app.js"></script>
 </body>
